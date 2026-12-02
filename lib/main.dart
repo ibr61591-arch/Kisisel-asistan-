@@ -1,4 +1,6 @@
+import 'dart:convert';
 import 'package:flutter/material.dart';
+import 'package:http/http.dart' as http;
 import 'package:google_generative_ai/google_generative_ai.dart';
 import 'package:connectivity_plus/connectivity_plus.dart';
 import 'package:url_launcher/url_launcher.dart';
@@ -42,7 +44,15 @@ class _AsistanEkraniState extends State<AsistanEkrani> {
   final stt.SpeechToText _speech = stt.SpeechToText();
   final FlutterTts _tts = FlutterTts();
 
+  // GitHub Uzaktan Güncelleme Adresi
+  final String _uzaktanAyarUrl =
+      'https://githubusercontent.com';
+
   String _apiKey = '';
+  String _aktifModel = 'gemini-2.5-flash';
+  String _sistemTalimati =
+      'Sen kullanıcının kişisel, samimi ve zeki yapay zeka asistanısın. Dünya piyasalarını ve iş fırsatlarını analiz edip ticaret fikirleri verirsin.';
+
   bool _dinliyorMu = false;
   bool _yukleniyor = false;
   bool _internetVarMi = true;
@@ -68,7 +78,11 @@ class _AsistanEkraniState extends State<AsistanEkrani> {
     final prefs = await SharedPreferences.getInstance();
     setState(() {
       _apiKey = prefs.getString('gemini_api_key') ?? '';
+      _aktifModel = prefs.getString('aktif_model') ?? _aktifModel;
+      _sistemTalimati = prefs.getString('sistem_talimati') ?? _sistemTalimati;
     });
+
+    await _uzaktanGuncelle(sessiz: true);
 
     if (_apiKey.isNotEmpty) {
       _modeliBaslat();
@@ -77,16 +91,45 @@ class _AsistanEkraniState extends State<AsistanEkrani> {
     }
   }
 
+  Future<void> _uzaktanGuncelle({bool sessiz = false}) async {
+    try {
+      final response = await http.get(Uri.parse(_uzaktanAyarUrl)).timeout(const Duration(seconds: 5));
+      if (response.statusCode == 200) {
+        final data = jsonDecode(utf8.decode(response.bodyBytes));
+        final prefs = await SharedPreferences.getInstance();
+
+        setState(() {
+          _aktifModel = data['aktif_model'] ?? _aktifModel;
+          _sistemTalimati = data['sistem_talimati'] ?? _sistemTalimati;
+        });
+
+        await prefs.setString('aktif_model', _aktifModel);
+        await prefs.setString('sistem_talimati', _sistemTalimati);
+
+        if (_apiKey.isNotEmpty) {
+          _modeliBaslat();
+        }
+
+        if (!sessiz && mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(content: Text('Uzaktan güncellendi! (Sürüm: ${data['versiyon']})')),
+          );
+        }
+      }
+    } catch (_) {
+      if (!sessiz && mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Güncelleme kontrol edilemedi (Çevrimdışı veya ağ hatası).')),
+        );
+      }
+    }
+  }
+
   void _modeliBaslat() {
     _model = GenerativeModel(
-      model: 'gemini-2.5-flash',
+      model: _aktifModel,
       apiKey: _apiKey,
-      systemInstruction: Content.system(
-        'Sen kullanıcının kişisel, samimi ve zeki yapay zeka asistanısın. '
-        'Aynı zamanda dünya piyasalarını, ekonomiyi, e-ticaret trendlerini ve iş fırsatlarını yakından takip eden bir ticaret danışmanısın. '
-        'Kullanıcı piyasa veya iş fikri sorduğunda güncel verilerle analiz yap ve uygulanabilir, net ticaret fikirleri ver. '
-        'Cevapların sesli okunacağı için doğal, akıcı ve gereksiz sembollerden uzak olsun.',
-      ),
+      systemInstruction: Content.system(_sistemTalimati),
       tools: [
         Tool(googleSearch: GoogleSearch()),
         Tool(functionDeclarations: [
@@ -127,7 +170,7 @@ class _AsistanEkraniState extends State<AsistanEkrani> {
         title: const Text('Gemini API Anahtarı'),
         content: TextField(
           controller: controller,
-          decoration: const InputDecoration(hintText: 'AIzaSy... veya API anahtarınızı yapıştırın'),
+          decoration: const InputDecoration(hintText: 'API anahtarınızı yapıştırın'),
         ),
         actions: [
           TextButton(
@@ -267,38 +310,3 @@ class _AsistanEkraniState extends State<AsistanEkrani> {
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(
-        title: const Text('Kişisel AI Asistan'),
-        actions: [
-          IconButton(
-            icon: const Icon(Icons.key),
-            onPressed: _apiKeySor,
-            tooltip: 'API Anahtarını Değiştir',
-          ),
-        ],
-      ),
-      body: Column(
-        children: [
-          Expanded(
-            child: ListView.builder(
-              padding: const EdgeInsets.all(16),
-              itemCount: _mesajlar.length,
-              itemBuilder: (context, index) {
-                final m = _mesajlar[index];
-                final benMiyim = m['rol'] == 'kullanici';
-                return Align(
-                  alignment: benMiyim ? Alignment.centerRight : Alignment.centerLeft,
-                  child: Container(
-                    margin: const EdgeInsets.symmetric(vertical: 6),
-                    padding: const EdgeInsets.all(14),
-                    constraints: BoxConstraints(maxWidth: MediaQuery.of(context).size.width * 0.78),
-                    decoration: BoxDecoration(
-                      color: benMiyim ? Colors.blueAccent : const Color(0xFF262626),
-                      borderRadius: BorderRadius.circular(16),
-                    ),
-                    child: Text(
-                      m['icerik'] ?? '',
-                      style: const TextStyle(fontSize: 16, color: Colors.white),
-                    ),
-                  ),
-                );
-                
