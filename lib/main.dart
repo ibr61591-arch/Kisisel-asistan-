@@ -44,7 +44,6 @@ class _AsistanEkraniState extends State<AsistanEkrani> {
   final stt.SpeechToText _speech = stt.SpeechToText();
   final FlutterTts _tts = FlutterTts();
 
-  // GitHub Uzaktan Güncelleme Adresi
   final String _uzaktanAyarUrl =
       'https://githubusercontent.com';
 
@@ -56,7 +55,8 @@ class _AsistanEkraniState extends State<AsistanEkrani> {
   bool _dinliyorMu = false;
   bool _yukleniyor = false;
   bool _internetVarMi = true;
-  GenerativeModel? _model;
+  GenerativeModel? _arastirmaModeli;
+  GenerativeModel? _komutModeli;
   ChatSession? _chat;
 
   @override
@@ -126,12 +126,17 @@ class _AsistanEkraniState extends State<AsistanEkrani> {
   }
 
   void _modeliBaslat() {
-    _model = GenerativeModel(
+    _arastirmaModeli = GenerativeModel(
       model: _aktifModel,
       apiKey: _apiKey,
       systemInstruction: Content.system(_sistemTalimati),
+      tools: [Tool(googleSearch: GoogleSearch())],
+    );
+
+    _komutModeli = GenerativeModel(
+      model: _aktifModel,
+      apiKey: _apiKey,
       tools: [
-        Tool(googleSearch: GoogleSearch()),
         Tool(functionDeclarations: [
           FunctionDeclaration(
             'arama_yap',
@@ -158,7 +163,7 @@ class _AsistanEkraniState extends State<AsistanEkrani> {
         ]),
       ],
     );
-    _chat = _model!.startChat();
+    _chat = _arastirmaModeli!.startChat();
   }
 
   Future<void> _apiKeySor() async {
@@ -208,38 +213,42 @@ class _AsistanEkraniState extends State<AsistanEkrani> {
     }
 
     try {
-      var response = await _chat!.sendMessage(Content.text(metin));
+      String kucuk = metin.toLowerCase();
+      bool telefonKomutuMu = kucuk.contains('ara') || kucuk.contains('youtube') || kucuk.contains('şarkı aç') || kucuk.contains('müzik aç');
 
-      if (response.functionCalls.isNotEmpty) {
-        for (var call in response.functionCalls) {
-          if (call.name == 'arama_yap') {
-            String kisi = call.args['kisi_adi'].toString();
-            String sonuc = await _rehberdenAra(kisi);
-            response = await _chat!.sendMessage(
-              Content.functionResponse(call.name, {'sonuc': sonuc}),
-            );
-          } else if (call.name == 'youtube_ac') {
-            String sarki = call.args['arama_terimi'].toString();
-            await _youtubeAc(sarki);
-            response = await _chat!.sendMessage(
-              Content.functionResponse(call.name, {'sonuc': '$sarki YouTube üzerinde açıldı.'}),
-            );
+      if (telefonKomutuMu) {
+        var komutResponse = await _komutModeli!.generateContent([Content.text(metin)]);
+        if (komutResponse.functionCalls.isNotEmpty) {
+          for (var call in komutResponse.functionCalls) {
+            if (call.name == 'arama_yap') {
+              String kisi = call.args['kisi_adi'].toString();
+              String sonuc = await _rehberdenAra(kisi);
+              _cevapEkleVeOku(sonuc);
+              return;
+            } else if (call.name == 'youtube_ac') {
+              String sarki = call.args['arama_terimi'].toString();
+              await _youtubeAc(sarki);
+              _cevapEkleVeOku('$sarki YouTube üzerinde açılıyor...');
+              return;
+            }
           }
         }
       }
 
+      var response = await _chat!.sendMessage(Content.text(metin));
       final cevap = response.text ?? 'Anlaşıldı.';
-      setState(() {
-        _mesajlar.add({'rol': 'asistan', 'icerik': cevap});
-        _yukleniyor = false;
-      });
-      await _tts.speak(cevap);
+      _cevapEkleVeOku(cevap);
     } catch (e) {
-      setState(() {
-        _mesajlar.add({'rol': 'asistan', 'icerik': 'Bir hata oluştu: $e'});
-        _yukleniyor = false;
-      });
+      _cevapEkleVeOku('Bir hata oluştu: $e');
     }
+  }
+
+  void _cevapEkleVeOku(String cevap) async {
+    setState(() {
+      _mesajlar.add({'rol': 'asistan', 'icerik': cevap});
+      _yukleniyor = false;
+    });
+    await _tts.speak(cevap);
   }
 
   Future<void> _cevrimdisiKomutIsle(String metin) async {
@@ -253,11 +262,7 @@ class _AsistanEkraniState extends State<AsistanEkrani> {
       cevap = 'Şu an internet bağlantısı yok. Çevrimdışı modda sadece rehberden arama yapabilirim. Örnek: "Annemi ara" diyebilirsin.';
     }
 
-    setState(() {
-      _mesajlar.add({'rol': 'asistan', 'icerik': cevap});
-      _yukleniyor = false;
-    });
-    await _tts.speak(cevap);
+    _cevapEkleVeOku(cevap);
   }
 
   Future<String> _rehberdenAra(String isim) async {
@@ -301,12 +306,3 @@ class _AsistanEkraniState extends State<AsistanEkrani> {
         );
       }
     } else {
-      setState(() => _dinliyorMu = false);
-      _speech.stop();
-    }
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return Scaffold(
-      appBar: AppBar(
