@@ -8,18 +8,12 @@ workflows:
       - name: Android ve iOS klasorlerini olustur
         script: |
           flutter create . --platforms=android,ios
-      - name: Android izinlerini ekle
+      - name: Android izinlerini ve sorgularini ekle
         script: |
-          sed -i '/<application/i \
-          <uses-permission android:name="android.permission.INTERNET"/> \
-          <uses-permission android:name="android.permission.RECORD_AUDIO"/> \
-          <uses-permission android:name="android.permission.READ_CONTACTS"/> \
-          <uses-permission android:name="android.permission.CALL_PHONE"/>' android/app/src/main/AndroidManifest.xml
+          python3 -c 'p="android/app/src/main/AndroidManifest.xml"; s=open(p).read(); ins="<uses-permission android:name=\"android.permission.INTERNET\"/><uses-permission android:name=\"android.permission.RECORD_AUDIO\"/><uses-permission android:name=\"android.permission.READ_CONTACTS\"/><uses-permission android:name=\"android.permission.CALL_PHONE\"/><queries><intent><action android:name=\"android.intent.action.DIAL\"/></intent><intent><action android:name=\"android.intent.action.VIEW\"/><data android:scheme=\"https\"/></intent></queries>\n    <application"; open(p,"w").write(s.replace("<application", ins, 1))'
       - name: iOS izinlerini ekle
         script: |
-          plutil -insert NSMicrophoneUsageDescription -string "Asistan ile sesli konusmak icin mikrofon izni gerekli." ios/Runner/Info.plist
-          plutil -insert NSSpeechRecognitionUsageDescription -string "Sesli komutlari anlamak icin konusma tanima izni gerekli." ios/Runner/Info.plist
-          plutil -insert NSContactsUsageDescription -string "Isimle arama yapabilmek icin rehber erisimi gerekli." ios/Runner/Info.plist
+          python3 -c 'import plistlib; p="ios/Runner/Info.plist"; d=plistlib.load(open(p,"rb")); d.update({"NSMicrophoneUsageDescription":"Mikrofon izni","NSSpeechRecognitionUsageDescription":"Ses tanima izni","NSContactsUsageDescription":"Rehber izni"}); plistlib.dump(d,open(p,"wb"))'
       - name: Paketleri indir
         script: |
           flutter pub get
@@ -28,4 +22,3 @@ workflows:
           flutter build apk --release
     artifacts:
       - build/app/outputs/flutter-apk/app-release.apk
-      
