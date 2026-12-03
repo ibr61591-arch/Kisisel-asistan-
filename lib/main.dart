@@ -37,7 +37,7 @@ class _AsistanEkraniState extends State<AsistanEkrani> {
   final FlutterTts _tts = FlutterTts();
 
   final String _ghUser = 'ibr61591-arch';
-  final String _ghRepo = 'Kisisel-asistan-';
+  final String _ghRepo = 'kisisel-asistan';
   final String _ayarDosya = 'uzaktan_ayarlar.json';
 
   String _apiKey = '';
@@ -80,10 +80,13 @@ class _AsistanEkraniState extends State<AsistanEkrani> {
         await prefs.setString('aktif_model', _model);
         await prefs.setString('sistem_talimati', _talimat);
         if (!sessiz && mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Güncellendi: ${d['versiyon']}')));
+      } else if (!sessiz && mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Dosya bulunamadı: ${res.statusCode}')));
       }
-    } catch (_) {}
+    } catch (e) {
+      if (!sessiz && mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Hata: $e')));
+    }
   }
-
   Future<String> _otonomGuncelle(String istek) async {
     if (_ghToken.isEmpty) return 'Sağ üstteki anahtar ikonundan GitHub Token girmelisin.';
     try {
@@ -109,7 +112,9 @@ class _AsistanEkraniState extends State<AsistanEkrani> {
       return 'Hata: $e';
     }
   }
+
   Future<String> _geminiSor(String prompt, {bool arama = true}) async {
+    final temizKey = _apiKey.trim();
     final url = Uri.parse('https://googleapis.com');
     final body = {
       'systemInstruction': {'parts': [{'text': _talimat}]},
@@ -209,7 +214,7 @@ class _AsistanEkraniState extends State<AsistanEkrani> {
         title: const Text('Anahtarlar'),
         content: Column(mainAxisSize: MainAxisSize.min, children: [
           TextField(controller: c1, decoration: const InputDecoration(labelText: 'Gemini API Key')),
-          TextField(controller: c2, decoration: const InputDecoration(labelText: 'GitHub Token (İsteğe Bağlı)')),
+          TextField(controller: c2, decoration: const InputDecoration(labelText: 'GitHub Token')),
         ]),
         actions: [
           TextButton(
