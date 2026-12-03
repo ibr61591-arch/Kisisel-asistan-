@@ -127,7 +127,7 @@ class _AsistanEkraniState extends State<AsistanEkrani> {
     final temizKey = _apiKey.trim();
     if (temizKey.isEmpty) return 'Sağ üstteki anahtar ikonundan API anahtarını gir.';
 
-    if (temizKey.startsWith('gsk_')) {
+    if (temizKey.startsWith('gsk_') || temizKey.startsWith('ghp_') || temizKey.startsWith('sk-')) {
       final res = await http.post(
         Uri.parse(_groqUrl),
         headers: {'Content-Type': 'application/json', 'Authorization': 'Bearer $temizKey'},
