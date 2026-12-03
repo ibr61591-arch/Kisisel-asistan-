@@ -60,8 +60,10 @@ class _AsistanEkraniState extends State<AsistanEkrani> {
     setState(() {
       _apiKey = prefs.getString('gemini_api_key') ?? '';
       _ghToken = prefs.getString('github_token') ?? '';
-      _model = prefs.getString('aktif_model') ?? _model;
-      _talimat = prefs.getString('sistem_talimati') ?? _talimat;
+      final kayitliModel = prefs.getString('aktif_model') ?? '';
+      if (kayitliModel.isNotEmpty) _model = kayitliModel;
+      final kayitliTalimat = prefs.getString('sistem_talimati') ?? '';
+      if (kayitliTalimat.isNotEmpty) _talimat = kayitliTalimat;
     });
     await _uzaktanGuncelle(sessiz: true);
     if (_apiKey.isEmpty) WidgetsBinding.instance.addPostFrameCallback((_) => _anahtarSor());
@@ -74,15 +76,16 @@ class _AsistanEkraniState extends State<AsistanEkrani> {
         final d = jsonDecode(utf8.decode(res.bodyBytes));
         final prefs = await SharedPreferences.getInstance();
         setState(() {
-          _model = d['aktif_model'] ?? _model;
-          _talimat = d['sistem_talimati'] ?? _talimat;
+          if ((d['aktif_model'] ?? '').toString().isNotEmpty) _model = d['aktif_model'];
+          if ((d['sistem_talimati'] ?? '').toString().isNotEmpty) _talimat = d['sistem_talimati'];
         });
         await prefs.setString('aktif_model', _model);
         await prefs.setString('sistem_talimati', _talimat);
         if (!sessiz && mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Güncellendi: ${d['versiyon']}')));
       }
     } catch (_) {}
-  }  Future<String> _otonomGuncelle(String istek) async {
+  }
+  Future<String> _otonomGuncelle(String istek) async {
     if (_ghToken.isEmpty) return 'Sağ üstteki anahtar ikonundan GitHub Token girmelisin.';
     try {
       final yeniTalimat = await _geminiSor('Mevcut talimatın: "$_talimat". İstek: "$istek". Eski yeteneklerini koruyarak bu isteği ekleyen tek paragraflık yeni talimat metnini yaz.', arama: false);
@@ -110,6 +113,7 @@ class _AsistanEkraniState extends State<AsistanEkrani> {
 
   Future<String> _geminiSor(String prompt, {bool arama = true}) async {
     final temizKey = _apiKey.trim();
+    final aktifModel = _model.trim().isEmpty ? 'gemini-2.5-flash' : _model.trim();
     final url = Uri.parse('https://googleapis.com');
     final body = {
       'systemInstruction': {'parts': [{'text': _talimat}]},
@@ -128,7 +132,7 @@ class _AsistanEkraniState extends State<AsistanEkrani> {
       final data = jsonDecode(utf8.decode(res.bodyBytes));
       return data['candidates']?[0]?['content']?['parts']?[0]?['text'] ?? 'Cevap alınamadı.';
     }
-    return 'API Hatası (${res.statusCode}): ${res.body}';
+    return 'API Hatası (${res.statusCode}) [Model: $aktifModel]: ${res.body}';
   }
 
   Future<void> _gonder(String metin) async {
@@ -281,4 +285,3 @@ class _AsistanEkraniState extends State<AsistanEkrani> {
     );
   }
 }
-
