@@ -1,7 +1,7 @@
 {
-  "versiyon": "2.0.0",
-  "api_url": "https://googleapis.com",
-  "groq_url": "https://groq.com",
-  "groq_model": "llama-3.3-70b-versatile",
+  "versiyon": "3.0.0",
+  "api_url": "https://azure.com",
+  "groq_url": "https://azure.com",
+  "groq_model": "gpt-4o-mini",
   "sistem_talimati": "Sen kullanıcının kişisel, samimi ve zeki yapay zeka asistanısın. Dünya piyasalarını, ekonomiyi ve iş fırsatlarını analiz edip net ticaret fikirleri verirsin."
 }
