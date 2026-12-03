@@ -80,14 +80,9 @@ class _AsistanEkraniState extends State<AsistanEkrani> {
         await prefs.setString('aktif_model', _model);
         await prefs.setString('sistem_talimati', _talimat);
         if (!sessiz && mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Güncellendi: ${d['versiyon']}')));
-      } else if (!sessiz && mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Dosya bulunamadı: ${res.statusCode}')));
       }
-    } catch (e) {
-      if (!sessiz && mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Hata: $e')));
-    }
-  }
-  Future<String> _otonomGuncelle(String istek) async {
+    } catch (_) {}
+  }  Future<String> _otonomGuncelle(String istek) async {
     if (_ghToken.isEmpty) return 'Sağ üstteki anahtar ikonundan GitHub Token girmelisin.';
     try {
       final yeniTalimat = await _geminiSor('Mevcut talimatın: "$_talimat". İstek: "$istek". Eski yeteneklerini koruyarak bu isteği ekleyen tek paragraflık yeni talimat metnini yaz.', arama: false);
@@ -121,7 +116,14 @@ class _AsistanEkraniState extends State<AsistanEkrani> {
       'contents': [{'parts': [{'text': prompt}]}],
       if (arama) 'tools': [{'googleSearch': {}}],
     };
-    final res = await http.post(url, headers: {'Content-Type': 'application/json'}, body: jsonEncode(body));
+    final res = await http.post(
+      url,
+      headers: {
+        'Content-Type': 'application/json',
+        'x-goog-api-key': temizKey,
+      },
+      body: jsonEncode(body),
+    );
     if (res.statusCode == 200) {
       final data = jsonDecode(utf8.decode(res.bodyBytes));
       return data['candidates']?[0]?['content']?['parts']?[0]?['text'] ?? 'Cevap alınamadı.';
@@ -279,3 +281,4 @@ class _AsistanEkraniState extends State<AsistanEkrani> {
     );
   }
 }
+
