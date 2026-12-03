@@ -42,7 +42,9 @@ class _AsistanEkraniState extends State<AsistanEkrani> {
 
   String _apiKey = '';
   String _ghToken = '';
-  String _model = 'gemini-2.0-flash';
+  String _apiUrl = 'https://googleapis.com';
+  String _groqUrl = 'https://groq.com';
+  String _groqModel = 'llama-3.3-70b-versatile';
   String _talimat = 'Sen kullanıcının kişisel zeki asistanısın. Dünya piyasalarını ve iş fırsatlarını analiz edip ticaret fikirleri verirsin.';
   bool _dinliyor = false;
   bool _yukleniyor = false;
@@ -60,8 +62,10 @@ class _AsistanEkraniState extends State<AsistanEkrani> {
     setState(() {
       _apiKey = prefs.getString('gemini_api_key') ?? '';
       _ghToken = prefs.getString('github_token') ?? '';
-      final kayitliTalimat = prefs.getString('sistem_talimati') ?? '';
-      if (kayitliTalimat.isNotEmpty) _talimat = kayitliTalimat;
+      _apiUrl = prefs.getString('api_url') ?? _apiUrl;
+      _groqUrl = prefs.getString('groq_url') ?? _groqUrl;
+      _groqModel = prefs.getString('groq_model') ?? _groqModel;
+      _talimat = prefs.getString('sistem_talimati') ?? _talimat;
     });
     await _uzaktanGuncelle(sessiz: true);
     if (_apiKey.isEmpty) WidgetsBinding.instance.addPostFrameCallback((_) => _anahtarSor());
@@ -69,30 +73,41 @@ class _AsistanEkraniState extends State<AsistanEkrani> {
 
   Future<void> _uzaktanGuncelle({bool sessiz = false}) async {
     try {
-      final res = await http.get(Uri.parse('https://githubusercontent.com')).timeout(const Duration(seconds: 5));
+      final res = await http.get(Uri.parse('https://githubusercontent.com{DateTime.now().millisecondsSinceEpoch}')).timeout(const Duration(seconds: 6));
       if (res.statusCode == 200) {
         final d = jsonDecode(utf8.decode(res.bodyBytes));
         final prefs = await SharedPreferences.getInstance();
         setState(() {
-          if ((d['aktif_model'] ?? '').toString().isNotEmpty) _model = d['aktif_model'];
-          if ((d['sistem_talimati'] ?? '').toString().isNotEmpty) _talimat = d['sistem_talimati'];
+          if (d['api_url'] != null) _apiUrl = d['api_url'];
+          if (d['groq_url'] != null) _groqUrl = d['groq_url'];
+          if (d['groq_model'] != null) _groqModel = d['groq_model'];
+          if (d['sistem_talimati'] != null) _talimat = d['sistem_talimati'];
         });
+        await prefs.setString('api_url', _apiUrl);
+        await prefs.setString('groq_url', _groqUrl);
+        await prefs.setString('groq_model', _groqModel);
         await prefs.setString('sistem_talimati', _talimat);
-        if (!sessiz && mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Güncellendi: ${d['versiyon']}')));
+        if (!sessiz && mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Uzaktan Güncellendi: ${d['versiyon']}')));
       }
     } catch (_) {}
   }
   Future<String> _otonomGuncelle(String istek) async {
     if (_ghToken.isEmpty) return 'Sağ üstteki anahtar ikonundan GitHub Token girmelisin.';
     try {
-      final yeniTalimat = await _geminiSor('Mevcut talimatın: "$_talimat". İstek: "$istek". Eski yeteneklerini koruyarak bu isteği ekleyen tek paragraflık yeni talimat metnini yaz.', arama: false);
-      final apiUrl = 'https://github.com';
-      final getRes = await http.get(Uri.parse(apiUrl), headers: {'Authorization': 'token $_ghToken'});
+      final yeniTalimat = await _aiSor('Mevcut talimatın: "$_talimat". İstek: "$istek". Eski yeteneklerini koruyarak bu isteği ekleyen tek paragraflık yeni talimat metnini yaz.', arama: false);
+      final ghApi = 'https://github.com';
+      final getRes = await http.get(Uri.parse(ghApi), headers: {'Authorization': 'token $_ghToken'});
       String? sha = getRes.statusCode == 200 ? jsonDecode(getRes.body)['sha'] : null;
 
-      final yeniJson = jsonEncode({'versiyon': 'otonom-${DateTime.now().hour}.${DateTime.now().minute}', 'aktif_model': _model, 'sistem_talimati': yeniTalimat});
+      final yeniJson = jsonEncode({
+        'versiyon': 'otonom-${DateTime.now().hour}.${DateTime.now().minute}',
+        'api_url': _apiUrl,
+        'groq_url': _groqUrl,
+        'groq_model': _groqModel,
+        'sistem_talimati': yeniTalimat,
+      });
       final putRes = await http.put(
-        Uri.parse(apiUrl),
+        Uri.parse(ghApi),
         headers: {'Authorization': 'token $_ghToken'},
         body: jsonEncode({'message': 'Otonom guncelleme', 'content': base64Encode(utf8.encode(yeniJson)), if (sha != null) 'sha': sha}),
       );
@@ -108,51 +123,44 @@ class _AsistanEkraniState extends State<AsistanEkrani> {
     }
   }
 
-  Future<String> _geminiSor(String prompt, {bool arama = true}) async {
+  Future<String> _aiSor(String prompt, {bool arama = true}) async {
     final temizKey = _apiKey.trim();
-    if (temizKey.isEmpty) return 'Lütfen sağ üstteki anahtar ikonundan API anahtarını gir.';
+    if (temizKey.isEmpty) return 'Sağ üstteki anahtar ikonundan API anahtarını gir.';
 
-    // Anahtarin destekledigi modelleri otomatik bul
-    final adayModeller = [_model, 'gemini-2.0-flash', 'gemini-1.5-flash', 'gemini-2.5-flash'];
-    try {
-      final listRes = await http.get(
-        Uri.parse('https://generativelanguage.googleapis.com/v1beta/models'),
-        headers: {'x-goog-api-key': temizKey},
-      );
-      if (listRes.statusCode == 200) {
-        final listData = jsonDecode(listRes.body);
-        final models = (listData['models'] as List?) ?? [];
-        for (var m in models) {
-          final name = (m['name'] ?? '').toString().replaceFirst('models/', '');
-          final methods = (m['supportedGenerationMethods'] as List?) ?? [];
-          if (name.contains('flash') && methods.contains('generateContent') && !adayModeller.contains(name)) {
-            adayModeller.insert(0, name);
-          }
-        }
-      }
-    } catch (_) {}
-
-    String sonHata = '';
-    for (final m in adayModeller.toSet()) {
-      final url = Uri.parse('https://googleapis.com');
-      final body = {
-        'systemInstruction': {'parts': [{'text': _talimat}]},
-        'contents': [{'parts': [{'text': prompt}]}],
-        if (arama) 'tools': [{'googleSearch': {}}],
-      };
+    if (temizKey.startsWith('gsk_')) {
       final res = await http.post(
-        url,
-        headers: {'Content-Type': 'application/json', 'x-goog-api-key': temizKey},
-        body: jsonEncode(body),
+        Uri.parse(_groqUrl),
+        headers: {'Content-Type': 'application/json', 'Authorization': 'Bearer $temizKey'},
+        body: jsonEncode({
+          'model': _groqModel,
+          'messages': [
+            {'role': 'system', 'content': _talimat},
+            {'role': 'user', 'content': prompt},
+          ],
+        }),
       );
       if (res.statusCode == 200) {
-        _model = m;
         final data = jsonDecode(utf8.decode(res.bodyBytes));
-        return data['candidates']?[0]?['content']?['parts']?[0]?['text'] ?? 'Cevap alınamadı.';
+        return data['choices']?[0]?['message']?['content'] ?? 'Cevap alınamadı.';
       }
-      sonHata = 'Kod ${res.statusCode} ($m): ${res.body.length > 200 ? res.body.substring(0, 200) : res.body}';
+      return 'Groq Hatası (${res.statusCode}): ${res.body}';
     }
-    return 'Bağlantı sağlanamadı. Lütfen Google AI Studio sayfasından yeni bir API Key oluşturup dene.\nDetay: $sonHata';
+
+    final body = {
+      'systemInstruction': {'parts': [{'text': _talimat}]},
+      'contents': [{'parts': [{'text': prompt}]}],
+      if (arama) 'tools': [{'googleSearch': {}}],
+    };
+    final res = await http.post(
+      Uri.parse(_apiUrl),
+      headers: {'Content-Type': 'application/json', 'x-goog-api-key': temizKey},
+      body: jsonEncode(body),
+    );
+    if (res.statusCode == 200) {
+      final data = jsonDecode(utf8.decode(res.bodyBytes));
+      return data['candidates']?[0]?['content']?['parts']?[0]?['text'] ?? 'Cevap alınamadı.';
+    }
+    return 'API Hatası (${res.statusCode}). APK indirmene gerek yok; ://groq.com adresinden ücretsiz gsk_ anahtarı alıp sağ üstteki anahtar ikonuna yapıştırabilir veya uzaktan_ayarlar.json içinden api_url değiştirebilirsin.';
   }
 
   Future<void> _gonder(String metin) async {
@@ -190,7 +198,7 @@ class _AsistanEkraniState extends State<AsistanEkrani> {
       return;
     }
 
-    _bitir(await _geminiSor(metin, arama: true));
+    _bitir(await _aiSor(metin, arama: true));
   }
 
   void _bitir(String cevap) async {
@@ -239,7 +247,7 @@ class _AsistanEkraniState extends State<AsistanEkrani> {
       builder: (ctx) => AlertDialog(
         title: const Text('Anahtarlar'),
         content: Column(mainAxisSize: MainAxisSize.min, children: [
-          TextField(controller: c1, decoration: const InputDecoration(labelText: 'Gemini API Key')),
+          TextField(controller: c1, decoration: const InputDecoration(labelText: 'AI API Key (Groq gsk_ veya Gemini)')),
           TextField(controller: c2, decoration: const InputDecoration(labelText: 'GitHub Token')),
         ]),
         actions: [
