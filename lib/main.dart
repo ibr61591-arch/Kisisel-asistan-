@@ -44,10 +44,12 @@ class _AsistanEkraniState extends State<AsistanEkrani> {
   final stt.SpeechToText _speech = stt.SpeechToText();
   final FlutterTts _tts = FlutterTts();
 
-  final String _uzaktanAyarUrl =
-      'https://githubusercontent.com';
+  final String _githubKullanici = 'ibr61591-arch';
+  final String _githubRepo = 'Kisisel-asistan-';
+  final String _ayarDosyasi = 'uzaktan_ayarlar.json';
 
   String _apiKey = '';
+  String _githubToken = '';
   String _aktifModel = 'gemini-2.5-flash';
   String _sistemTalimati =
       'Sen kullanıcının kişisel, samimi ve zeki yapay zeka asistanısın. Dünya piyasalarını ve iş fırsatlarını analiz edip ticaret fikirleri verirsin.';
@@ -78,6 +80,7 @@ class _AsistanEkraniState extends State<AsistanEkrani> {
     final prefs = await SharedPreferences.getInstance();
     setState(() {
       _apiKey = prefs.getString('gemini_api_key') ?? '';
+      _githubToken = prefs.getString('github_token') ?? '';
       _aktifModel = prefs.getString('aktif_model') ?? _aktifModel;
       _sistemTalimati = prefs.getString('sistem_talimati') ?? _sistemTalimati;
     });
@@ -87,13 +90,14 @@ class _AsistanEkraniState extends State<AsistanEkrani> {
     if (_apiKey.isNotEmpty) {
       _modeliBaslat();
     } else {
-      WidgetsBinding.instance.addPostFrameCallback((_) => _apiKeySor());
+      WidgetsBinding.instance.addPostFrameCallback((_) => _anahtarlariSor());
     }
   }
 
   Future<void> _uzaktanGuncelle({bool sessiz = false}) async {
+    final url = 'https://githubusercontent.com';
     try {
-      final response = await http.get(Uri.parse(_uzaktanAyarUrl)).timeout(const Duration(seconds: 5));
+      final response = await http.get(Uri.parse(url)).timeout(const Duration(seconds: 5));
       if (response.statusCode == 200) {
         final data = jsonDecode(utf8.decode(response.bodyBytes));
         final prefs = await SharedPreferences.getInstance();
@@ -112,16 +116,74 @@ class _AsistanEkraniState extends State<AsistanEkrani> {
 
         if (!sessiz && mounted) {
           ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(content: Text('Uzaktan güncellendi! (Sürüm: ${data['versiyon']})')),
+            SnackBar(content: Text('Güncellendi! (Sürüm: ${data['versiyon']})')),
           );
         }
       }
     } catch (_) {
       if (!sessiz && mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Güncelleme kontrol edilemedi (Çevrimdışı veya ağ hatası).')),
+          const SnackBar(content: Text('Güncelleme kontrol edilemedi.')),
         );
       }
+    }
+  }
+
+  Future<String> _kendiniOtonomGuncelle(String yeniTalimatIstegi) async {
+    if (_githubToken.isEmpty) {
+      return 'Otonom güncelleme yapabilmem için sağ üstteki anahtar ikonundan GitHub Token bilgisini girmelisin.';
+    }
+
+    try {
+      final gelistiriciModel = GenerativeModel(model: _aktifModel, apiKey: _apiKey);
+      final prompt = 'Mevcut sistem talimatın şu: "$_sistemTalimati". '
+          'Kullanıcı senden kendini şu yönde güncellemeni istedi: "$yeniTalimatIstegi". '
+          'Eski yeteneklerini kaybetmeden bu yeni özelliği de ekleyen güncel, net ve akıcı tek paragraflık yeni sistem talimatını yaz. Sadece yeni talimat metnini döndür.';
+      final aiRes = await gelistiriciModel.generateContent([Content.text(prompt)]);
+      final yeniSistemTalimati = aiRes.text?.trim() ?? _sistemTalimati;
+
+      final apiUrl = 'https://github.com';
+      final getRes = await http.get(
+        Uri.parse(apiUrl),
+        headers: {'Authorization': 'token $_githubToken', 'Accept': 'application/vnd.github.v3+json'},
+      );
+
+      String? sha;
+      if (getRes.statusCode == 200) {
+        sha = jsonDecode(getRes.body)['sha'];
+      }
+
+      final yeniJson = jsonEncode({
+        'versiyon': 'otonom-${DateTime.now().hour}.${DateTime.now().minute}',
+        'aktif_model': _aktifModel,
+        'sistem_talimati': yeniSistemTalimati,
+      });
+
+      final putBody = {
+        'message': 'Asistan kendini otonom guncelledi',
+        'content': base64Encode(utf8.encode(yeniJson)),
+        if (sha != null) 'sha': sha,
+      };
+
+      final putRes = await http.put(
+        Uri.parse(apiUrl),
+        headers: {'Authorization': 'token $_githubToken', 'Accept': 'application/vnd.github.v3+json'},
+        body: jsonEncode(putBody),
+      );
+
+      if (putRes.statusCode == 200 || putRes.statusCode == 201) {
+        final prefs = await SharedPreferences.getInstance();
+        setState(() {
+          _sistemTalimati = yeniSistemTalimati;
+        });
+        await prefs.setString('sistem_talimati', _sistemTalimati);
+        _modeliBaslat();
+        return 'Kendimi başarıyla güncelledim ve yeni yeteneklerimi GitHub depoma kaydettim!';
+      } else {
+        return 'GitHub güncellemesi başarısız oldu (Kod: ${putRes.statusCode}). Token yetkisini kontrol et.';
+      }
+    } catch (e) {
+      return 'Otonom güncelleme sırasında hata oluştu: $e';
     }
   }
 
@@ -166,24 +228,37 @@ class _AsistanEkraniState extends State<AsistanEkrani> {
     _chat = _arastirmaModeli!.startChat();
   }
 
-  Future<void> _apiKeySor() async {
-    final controller = TextEditingController(text: _apiKey);
+  Future<void> _anahtarlariSor() async {
+    final apiController = TextEditingController(text: _apiKey);
+    final ghController = TextEditingController(text: _githubToken);
     await showDialog(
       context: context,
       barrierDismissible: false,
       builder: (context) => AlertDialog(
-        title: const Text('Gemini API Anahtarı'),
-        content: TextField(
-          controller: controller,
-          decoration: const InputDecoration(hintText: 'API anahtarınızı yapıştırın'),
+        title: const Text('API & Otonom Güncelleme Anahtarları'),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            TextField(
+              controller: apiController,
+              decoration: const InputDecoration(labelText: 'Gemini API Key (Zorunlu)'),
+            ),
+            const SizedBox(height: 12),
+            TextField(
+              controller: ghController,
+              decoration: const InputDecoration(labelText: 'GitHub Token (Otonom Güncelleme İçin)'),
+            ),
+          ],
         ),
         actions: [
           TextButton(
             onPressed: () async {
               final prefs = await SharedPreferences.getInstance();
-              await prefs.setString('gemini_api_key', controller.text.trim());
+              await prefs.setString('gemini_api_key', apiController.text.trim());
+              await prefs.setString('github_token', ghController.text.trim());
               setState(() {
-                _apiKey = controller.text.trim();
+                _apiKey = apiController.text.trim();
+                _githubToken = ghController.text.trim();
               });
               _modeliBaslat();
               if (mounted) Navigator.pop(context);
@@ -214,95 +289,5 @@ class _AsistanEkraniState extends State<AsistanEkrani> {
 
     try {
       String kucuk = metin.toLowerCase();
-      bool telefonKomutuMu = kucuk.contains('ara') || kucuk.contains('youtube') || kucuk.contains('şarkı aç') || kucuk.contains('müzik aç');
 
-      if (telefonKomutuMu) {
-        var komutResponse = await _komutModeli!.generateContent([Content.text(metin)]);
-        if (komutResponse.functionCalls.isNotEmpty) {
-          for (var call in komutResponse.functionCalls) {
-            if (call.name == 'arama_yap') {
-              String kisi = call.args['kisi_adi'].toString();
-              String sonuc = await _rehberdenAra(kisi);
-              _cevapEkleVeOku(sonuc);
-              return;
-            } else if (call.name == 'youtube_ac') {
-              String sarki = call.args['arama_terimi'].toString();
-              await _youtubeAc(sarki);
-              _cevapEkleVeOku('$sarki YouTube üzerinde açılıyor...');
-              return;
-            }
-          }
-        }
-      }
-
-      var response = await _chat!.sendMessage(Content.text(metin));
-      final cevap = response.text ?? 'Anlaşıldı.';
-      _cevapEkleVeOku(cevap);
-    } catch (e) {
-      _cevapEkleVeOku('Bir hata oluştu: $e');
-    }
-  }
-
-  void _cevapEkleVeOku(String cevap) async {
-    setState(() {
-      _mesajlar.add({'rol': 'asistan', 'icerik': cevap});
-      _yukleniyor = false;
-    });
-    await _tts.speak(cevap);
-  }
-
-  Future<void> _cevrimdisiKomutIsle(String metin) async {
-    String kucukMetin = metin.toLowerCase();
-    String cevap = '';
-
-    if (kucukMetin.contains('ara')) {
-      String kisi = kucukMetin.replaceAll('ara', '').replaceAll('yı', '').replaceAll('yi', '').trim();
-      cevap = await _rehberdenAra(kisi);
-    } else {
-      cevap = 'Şu an internet bağlantısı yok. Çevrimdışı modda sadece rehberden arama yapabilirim. Örnek: "Annemi ara" diyebilirsin.';
-    }
-
-    _cevapEkleVeOku(cevap);
-  }
-
-  Future<String> _rehberdenAra(String isim) async {
-    if (await FlutterContacts.requestPermission()) {
-      final contacts = await FlutterContacts.getContacts(withProperties: true);
-      for (var c in contacts) {
-        if (c.displayName.toLowerCase().contains(isim.toLowerCase()) && c.phones.isNotEmpty) {
-          final tel = c.phones.first.number;
-          final Uri launchUri = Uri(scheme: 'tel', path: tel);
-          await launchUrl(launchUri);
-          return '${c.displayName} aranıyor...';
-        }
-      }
-      return 'Rehberde $isim isminde biri bulunamadı.';
-    }
-    return 'Rehber izni verilmediği için arama yapamıyorum.';
-  }
-
-  Future<void> _youtubeAc(String terim) async {
-    final encoded = Uri.encodeComponent(terim);
-    final Uri url = Uri.parse('https://youtube.com');
-    await launchUrl(url, mode: LaunchMode.externalApplication);
-  }
-
-  void _dinlemeyiBaslatDurdur() async {
-    if (!_dinliyorMu) {
-      bool available = await _speech.initialize();
-      if (available) {
-        setState(() => _dinliyorMu = true);
-        _speech.listen(
-          localeId: 'tr_TR',
-          onResult: (val) {
-            setState(() {
-              _textController.text = val.recognizedWords;
-            });
-            if (val.finalResult) {
-              setState(() => _dinliyorMu = false);
-              _mesajGonder(val.recognizedWords);
-            }
-          },
-        );
-      }
-    } else {
+      if (kucuk.contains('kendini güncelle') || kucuk.contains('kendini geliştir')) {
