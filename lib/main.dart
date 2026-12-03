@@ -42,7 +42,7 @@ class _AsistanEkraniState extends State<AsistanEkrani> {
 
   String _apiKey = '';
   String _ghToken = '';
-  String _model = 'gemini-2.5-flash';
+  String _model = 'gemini-2.0-flash';
   String _talimat = 'Sen kullanıcının kişisel zeki asistanısın. Dünya piyasalarını ve iş fırsatlarını analiz edip ticaret fikirleri verirsin.';
   bool _dinliyor = false;
   bool _yukleniyor = false;
@@ -60,8 +60,6 @@ class _AsistanEkraniState extends State<AsistanEkrani> {
     setState(() {
       _apiKey = prefs.getString('gemini_api_key') ?? '';
       _ghToken = prefs.getString('github_token') ?? '';
-      final kayitliModel = prefs.getString('aktif_model') ?? '';
-      if (kayitliModel.isNotEmpty) _model = kayitliModel;
       final kayitliTalimat = prefs.getString('sistem_talimati') ?? '';
       if (kayitliTalimat.isNotEmpty) _talimat = kayitliTalimat;
     });
@@ -79,7 +77,6 @@ class _AsistanEkraniState extends State<AsistanEkrani> {
           if ((d['aktif_model'] ?? '').toString().isNotEmpty) _model = d['aktif_model'];
           if ((d['sistem_talimati'] ?? '').toString().isNotEmpty) _talimat = d['sistem_talimati'];
         });
-        await prefs.setString('aktif_model', _model);
         await prefs.setString('sistem_talimati', _talimat);
         if (!sessiz && mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Güncellendi: ${d['versiyon']}')));
       }
@@ -113,26 +110,49 @@ class _AsistanEkraniState extends State<AsistanEkrani> {
 
   Future<String> _geminiSor(String prompt, {bool arama = true}) async {
     final temizKey = _apiKey.trim();
-    final aktifModel = _model.trim().isEmpty ? 'gemini-2.5-flash' : _model.trim();
-    final url = Uri.parse('https://googleapis.com');
-    final body = {
-      'systemInstruction': {'parts': [{'text': _talimat}]},
-      'contents': [{'parts': [{'text': prompt}]}],
-      if (arama) 'tools': [{'googleSearch': {}}],
-    };
-    final res = await http.post(
-      url,
-      headers: {
-        'Content-Type': 'application/json',
-        'x-goog-api-key': temizKey,
-      },
-      body: jsonEncode(body),
-    );
-    if (res.statusCode == 200) {
-      final data = jsonDecode(utf8.decode(res.bodyBytes));
-      return data['candidates']?[0]?['content']?['parts']?[0]?['text'] ?? 'Cevap alınamadı.';
+    if (temizKey.isEmpty) return 'Lütfen sağ üstteki anahtar ikonundan API anahtarını gir.';
+
+    // Anahtarin destekledigi modelleri otomatik bul
+    final adayModeller = [_model, 'gemini-2.0-flash', 'gemini-1.5-flash', 'gemini-2.5-flash'];
+    try {
+      final listRes = await http.get(
+        Uri.parse('https://generativelanguage.googleapis.com/v1beta/models'),
+        headers: {'x-goog-api-key': temizKey},
+      );
+      if (listRes.statusCode == 200) {
+        final listData = jsonDecode(listRes.body);
+        final models = (listData['models'] as List?) ?? [];
+        for (var m in models) {
+          final name = (m['name'] ?? '').toString().replaceFirst('models/', '');
+          final methods = (m['supportedGenerationMethods'] as List?) ?? [];
+          if (name.contains('flash') && methods.contains('generateContent') && !adayModeller.contains(name)) {
+            adayModeller.insert(0, name);
+          }
+        }
+      }
+    } catch (_) {}
+
+    String sonHata = '';
+    for (final m in adayModeller.toSet()) {
+      final url = Uri.parse('https://googleapis.com');
+      final body = {
+        'systemInstruction': {'parts': [{'text': _talimat}]},
+        'contents': [{'parts': [{'text': prompt}]}],
+        if (arama) 'tools': [{'googleSearch': {}}],
+      };
+      final res = await http.post(
+        url,
+        headers: {'Content-Type': 'application/json', 'x-goog-api-key': temizKey},
+        body: jsonEncode(body),
+      );
+      if (res.statusCode == 200) {
+        _model = m;
+        final data = jsonDecode(utf8.decode(res.bodyBytes));
+        return data['candidates']?[0]?['content']?['parts']?[0]?['text'] ?? 'Cevap alınamadı.';
+      }
+      sonHata = 'Kod ${res.statusCode} ($m): ${res.body.length > 200 ? res.body.substring(0, 200) : res.body}';
     }
-    return 'API Hatası (${res.statusCode}) [Model: $aktifModel]: ${res.body}';
+    return 'Bağlantı sağlanamadı. Lütfen Google AI Studio sayfasından yeni bir API Key oluşturup dene.\nDetay: $sonHata';
   }
 
   Future<void> _gonder(String metin) async {
