@@ -1,7 +1,6 @@
 {
-  "versiyon": "3.0.1",
+  "versiyon": "3.1.0",
   "api_url": "https://github.ai",
-  "groq_url": "https://github.ai",
   "groq_model": "openai/gpt-4o-mini",
   "sistem_talimati": "Sen kullanıcının kişisel, samimi ve zeki yapay zeka asistanısın. Dünya piyasalarını, ekonomiyi ve iş fırsatlarını analiz edip net ticaret fikirleri verirsin."
 }
