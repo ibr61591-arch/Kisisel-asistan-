@@ -109,7 +109,6 @@ class _AsistanEkraniState extends State<AsistanEkrani> {
       return 'Hata: $e';
     }
   }
-
   Future<String> _geminiSor(String prompt, {bool arama = true}) async {
     final url = Uri.parse('https://googleapis.com');
     final body = {
@@ -250,3 +249,28 @@ class _AsistanEkraniState extends State<AsistanEkrani> {
                   alignment: ben ? Alignment.centerRight : Alignment.centerLeft,
                   child: Container(
                     margin: const EdgeInsets.symmetric(vertical: 5),
+                    padding: const EdgeInsets.all(12),
+                    decoration: BoxDecoration(color: ben ? Colors.blueAccent : const Color(0xFF262626), borderRadius: BorderRadius.circular(14)),
+                    child: Text(_mesajlar[i]['txt'] ?? '', style: const TextStyle(color: Colors.white, fontSize: 15)),
+                  ),
+                );
+              },
+            ),
+          ),
+          if (_yukleniyor) const LinearProgressIndicator(),
+          Padding(
+            padding: const EdgeInsets.all(8),
+            child: Row(
+              children: [
+                FloatingActionButton(mini: true, backgroundColor: _dinliyor ? Colors.red : Colors.blueAccent, onPressed: _sesDinle, child: Icon(_dinliyor ? Icons.mic : Icons.mic_none)),
+                const SizedBox(width: 8),
+                Expanded(child: TextField(controller: _ctrl, decoration: const InputDecoration(hintText: 'Sor veya komut ver...', filled: true, fillColor: Color(0xFF262626)), onSubmitted: _gonder)),
+                IconButton(icon: const Icon(Icons.send, color: Colors.blueAccent), onPressed: () => _gonder(_ctrl.text)),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
