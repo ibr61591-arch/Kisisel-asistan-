@@ -69,19 +69,26 @@ class _AsistanEkraniState extends State<AsistanEkrani> {
     if (_apiKey.isEmpty) WidgetsBinding.instance.addPostFrameCallback((_) => _anahtarSor());
   }
 
+  Map<String, String> _ghHeaders(String token) {
+    final temizToken = token.replaceAll(RegExp(r'\s+'), '');
+    return {
+      'Accept': 'application/vnd.github+json, application/json, */*',
+      'User-Agent': 'KisiselAsistanApp',
+      'X-GitHub-Api-Version': '2022-11-28',
+      if (temizToken.isNotEmpty) 'Authorization': 'Bearer $temizToken',
+    };
+  }
+
   Future<void> _uzaktanGuncelle({bool sessiz = false}) async {
     try {
       final res = await http.get(
         Uri.parse('https://github.com'),
-        headers: {
-          'Accept': 'application/vnd.github.v3+json',
-          if (_ghToken.isNotEmpty) 'Authorization': 'token $_ghToken',
-        },
-      ).timeout(const Duration(seconds: 6));
+        headers: _ghHeaders(_ghToken),
+      ).timeout(const Duration(seconds: 8));
 
       if (res.statusCode == 200) {
         final ghData = jsonDecode(res.body);
-        final rawBase64 = (ghData['content'] ?? '').toString().replaceAll('\n', '');
+        final rawBase64 = (ghData['content'] ?? '').toString().replaceAll(RegExp(r'\s+'), '');
         final d = jsonDecode(utf8.decode(base64Decode(rawBase64)));
         final prefs = await SharedPreferences.getInstance();
         setState(() {
@@ -94,18 +101,18 @@ class _AsistanEkraniState extends State<AsistanEkrani> {
         await prefs.setString('sistem_talimati', _talimat);
         if (!sessiz && mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Uzaktan Güncellendi: ${d['versiyon']}')));
       } else if (!sessiz && mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('GitHub Yanıtı: ${res.statusCode}')));
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('GitHub Yanıtı: ${res.statusCode} - ${res.body}')));
       }
     } catch (e) {
       if (!sessiz && mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Bağlantı Hatası: $e')));
     }
   }
   Future<String> _otonomGuncelle(String istek) async {
-    if (_ghToken.isEmpty) return 'Sağ üstteki anahtar ikonundan GitHub Token girmelisin.';
+    if (_ghToken.trim().isEmpty) return 'Sağ üstteki anahtar ikonundan GitHub Token girmelisin.';
     try {
       final yeniTalimat = await _aiSor('Mevcut talimatın: "$_talimat". İstek: "$istek". Eski yeteneklerini koruyarak bu isteği ekleyen tek paragraflık yeni talimat metnini yaz.');
       final ghApi = 'https://github.com';
-      final getRes = await http.get(Uri.parse(ghApi), headers: {'Authorization': 'token $_ghToken'});
+      final getRes = await http.get(Uri.parse(ghApi), headers: _ghHeaders(_ghToken));
       String? sha = getRes.statusCode == 200 ? jsonDecode(getRes.body)['sha'] : null;
 
       final yeniJson = jsonEncode({
@@ -116,7 +123,7 @@ class _AsistanEkraniState extends State<AsistanEkrani> {
       });
       final putRes = await http.put(
         Uri.parse(ghApi),
-        headers: {'Authorization': 'token $_ghToken'},
+        headers: _ghHeaders(_ghToken),
         body: jsonEncode({'message': 'Otonom guncelleme', 'content': base64Encode(utf8.encode(yeniJson)), if (sha != null) 'sha': sha}),
       );
       if (putRes.statusCode == 200 || putRes.statusCode == 201) {
@@ -125,7 +132,7 @@ class _AsistanEkraniState extends State<AsistanEkrani> {
         await prefs.setString('sistem_talimati', _talimat);
         return 'Kendimi güncelledim ve GitHub depoma kaydettim!';
       }
-      return 'GitHub hatası: ${putRes.statusCode}';
+      return 'GitHub hatası (${putRes.statusCode}): ${putRes.body}';
     } catch (e) {
       return 'Hata: $e';
     }
@@ -145,30 +152,37 @@ class _AsistanEkraniState extends State<AsistanEkrani> {
   }
 
   Future<String> _aiSor(String prompt) async {
-    final temizKey = _apiKey.trim();
+    final temizKey = _apiKey.replaceAll(RegExp(r'\s+'), '');
     if (temizKey.isEmpty) return 'Sağ üstteki anahtar ikonundan API anahtarını gir.';
 
-    final webBilgisi = await _webAramaYap(prompt);
+    try {
+      final webBilgisi = await _webAramaYap(prompt);
+      final res = await http.post(
+        Uri.parse(_apiUrl.trim()),
+        headers: {
+          'Content-Type': 'application/json',
+          'Accept': 'application/json',
+          'User-Agent': 'KisiselAsistanApp',
+          'X-GitHub-Api-Version': '2022-11-28',
+          'Authorization': 'Bearer $temizKey',
+        },
+        body: jsonEncode({
+          'model': _model.trim(),
+          'messages': [
+            {'role': 'system', 'content': _talimat},
+            {'role': 'user', 'content': '$prompt$webBilgisi'},
+          ],
+        }),
+      ).timeout(const Duration(seconds: 20));
 
-    final res = await http.post(
-      Uri.parse(_apiUrl),
-      headers: {
-        'Content-Type': 'application/json',
-        'Authorization': 'Bearer $temizKey',
-      },
-      body: jsonEncode({
-        'model': _model,
-        'messages': [
-          {'role': 'system', 'content': _talimat},
-          {'role': 'user', 'content': '$prompt$webBilgisi'},
-        ],
-      }),
-    );
-    if (res.statusCode == 200) {
-      final data = jsonDecode(utf8.decode(res.bodyBytes));
-      return data['choices']?[0]?['message']?['content'] ?? 'Cevap alınamadı.';
+      if (res.statusCode == 200) {
+        final data = jsonDecode(utf8.decode(res.bodyBytes));
+        return data['choices']?[0]?['message']?['content'] ?? 'Cevap alınamadı.';
+      }
+      return 'AI Sunucu Hatası (${res.statusCode}): ${res.body}';
+    } catch (e) {
+      return 'Bağlantı Sorunu: $e';
     }
-    return 'API Hatası (${res.statusCode}): ${res.body}';
   }
 
   Future<void> _gonder(String metin) async {
@@ -179,34 +193,38 @@ class _AsistanEkraniState extends State<AsistanEkrani> {
     });
     _ctrl.clear();
 
-    var net = await Connectivity().checkConnectivity();
-    String kucuk = metin.toLowerCase();
+    try {
+      var net = await Connectivity().checkConnectivity();
+      String kucuk = metin.toLowerCase();
 
-    if (net.contains(ConnectivityResult.none)) {
-      String c = kucuk.contains('ara') ? await _ara(kucuk.replaceAll('ara', '').replaceAll('yı', '').replaceAll('yi', '').trim()) : 'İnternet yok. Sadece arama yapabilirim.';
-      _bitir(c);
-      return;
+      if (net.contains(ConnectivityResult.none)) {
+        String c = kucuk.contains('ara') ? await _ara(kucuk.replaceAll('ara', '').replaceAll('yı', '').replaceAll('yi', '').trim()) : 'İnternet yok. Sadece arama yapabilirim.';
+        _bitir(c);
+        return;
+      }
+
+      if (kucuk.contains('kendini güncelle') || kucuk.contains('kendini geliştir')) {
+        _bitir(await _otonomGuncelle(metin));
+        return;
+      }
+
+      if (kucuk.endsWith('ara') || kucuk.contains('kişisini ara')) {
+        String isim = kucuk.replaceAll('kişisini ara', '').replaceAll('ara', '').replaceAll('yı', '').replaceAll('yi', '').trim();
+        _bitir(await _ara(isim));
+        return;
+      }
+
+      if (kucuk.contains('youtube')) {
+        String sarki = kucuk.replaceAll('youtube', '').replaceAll('dan', '').replaceAll('den', '').replaceAll('aç', '').trim();
+        await launchUrl(Uri.parse('https://youtube.com{Uri.encodeComponent(sarki)}'), mode: LaunchMode.externalApplication);
+        _bitir('$sarki YouTube üzerinde açılıyor...');
+        return;
+      }
+
+      _bitir(await _aiSor(metin));
+    } catch (e) {
+      _bitir('Beklenmeyen Hata: $e');
     }
-
-    if (kucuk.contains('kendini güncelle') || kucuk.contains('kendini geliştir')) {
-      _bitir(await _otonomGuncelle(metin));
-      return;
-    }
-
-    if (kucuk.endsWith('ara') || kucuk.contains('kişisini ara')) {
-      String isim = kucuk.replaceAll('kişisini ara', '').replaceAll('ara', '').replaceAll('yı', '').replaceAll('yi', '').trim();
-      _bitir(await _ara(isim));
-      return;
-    }
-
-    if (kucuk.contains('youtube')) {
-      String sarki = kucuk.replaceAll('youtube', '').replaceAll('dan', '').replaceAll('den', '').replaceAll('aç', '').trim();
-      await launchUrl(Uri.parse('https://youtube.com{Uri.encodeComponent(sarki)}'), mode: LaunchMode.externalApplication);
-      _bitir('$sarki YouTube üzerinde açılıyor...');
-      return;
-    }
-
-    _bitir(await _aiSor(metin));
   }
 
   void _bitir(String cevap) async {
@@ -262,9 +280,11 @@ class _AsistanEkraniState extends State<AsistanEkrani> {
           TextButton(
             onPressed: () async {
               final p = await SharedPreferences.getInstance();
-              await p.setString('gemini_api_key', c1.text.trim());
-              await p.setString('github_token', c2.text.trim());
-              setState(() { _apiKey = c1.text.trim(); _ghToken = c2.text.trim(); });
+              final k1 = c1.text.replaceAll(RegExp(r'\s+'), '');
+              final k2 = c2.text.replaceAll(RegExp(r'\s+'), '');
+              await p.setString('gemini_api_key', k1);
+              await p.setString('github_token', k2);
+              setState(() { _apiKey = k1; _ghToken = k2; });
               if (mounted) Navigator.pop(ctx);
             },
             child: const Text('Kaydet'),
