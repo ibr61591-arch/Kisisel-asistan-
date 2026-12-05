@@ -913,7 +913,7 @@ Görselde seçilemeyen ayrıntılar hakkında kesin konuşma.
           ),
         ],
       ),
-      body: Column(
+            body: Column(
         children: [
           Expanded(
             child: _messages.isEmpty
@@ -921,3 +921,134 @@ Görselde seçilemeyen ayrıntılar hakkında kesin konuşma.
                     child: Padding(
                       padding: const EdgeInsets.all(28),
                       child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          const Icon(
+                            Icons.auto_awesome,
+                            size: 56,
+                            color: gold,
+                          ),
+                          const SizedBox(height: 16),
+                          const Text(
+                            'Merhaba! Nasıl yardımcı olabilirim?',
+                            textAlign: TextAlign.center,
+                            style: TextStyle(
+                              fontSize: 20,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                          const SizedBox(height: 8),
+                          Text(
+                            'Mesaj yazabilir, konuşabilir veya fotoğraf gönderebilirsin.',
+                            textAlign: TextAlign.center,
+                            style: TextStyle(
+                              color: Colors.grey.shade500,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  )
+                : ListView.builder(
+                    controller: _scroll,
+                    padding: const EdgeInsets.all(14),
+                    itemCount: _messages.length,
+                    itemBuilder: (ctx, i) {
+                      final user = _messages[i]['role'] == 'user';
+
+                      return Align(
+                        alignment: user
+                            ? Alignment.centerRight
+                            : Alignment.centerLeft,
+                        child: Container(
+                          constraints: BoxConstraints(
+                            maxWidth: MediaQuery.of(context).size.width * .84,
+                          ),
+                          margin: const EdgeInsets.symmetric(vertical: 6),
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 15,
+                            vertical: 12,
+                          ),
+                          decoration: BoxDecoration(
+                            color: user ? const Color(0xFF493A18) : panel,
+                            border: Border.all(
+                              color: user
+                                  ? gold.withValues(alpha: 0.45)
+                                  : Colors.white10,
+                            ),
+                            borderRadius: BorderRadius.circular(18),
+                          ),
+                          child: _messageContent(_messages[i]),
+                        ),
+                      );
+                    },
+                  ),
+          ),
+          if (_loading)
+            const LinearProgressIndicator(
+              minHeight: 2,
+              color: gold,
+              backgroundColor: panel,
+            ),
+          SafeArea(
+            top: false,
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(8, 9, 8, 10),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.end,
+                children: [
+                  IconButton.filledTonal(
+                    onPressed: _loading ? null : _listen,
+                    style: IconButton.styleFrom(
+                      backgroundColor:
+                          _listening ? Colors.red.shade900 : panel,
+                      foregroundColor: _listening ? Colors.white : gold,
+                    ),
+                    icon: Icon(
+                      _listening ? Icons.mic : Icons.mic_none,
+                    ),
+                  ),
+                  IconButton.filledTonal(
+                    tooltip: 'Fotoğraf ekle',
+                    onPressed: _loading ? null : _showImageOptions,
+                    style: IconButton.styleFrom(
+                      backgroundColor: panel,
+                      foregroundColor: gold,
+                    ),
+                    icon: const Icon(Icons.add_a_photo_outlined),
+                  ),
+                  const SizedBox(width: 4),
+                  Expanded(
+                    child: TextField(
+                      controller: _input,
+                      minLines: 1,
+                      maxLines: 5,
+                      textInputAction: TextInputAction.send,
+                      onSubmitted: (_) => _send(),
+                      decoration: const InputDecoration(
+                        hintText: 'Mesajını yaz...',
+                        contentPadding: EdgeInsets.symmetric(
+                          horizontal: 14,
+                          vertical: 13,
+                        ),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 6),
+                  IconButton.filled(
+                    onPressed: _loading ? null : _send,
+                    style: IconButton.styleFrom(
+                      backgroundColor: gold,
+                      foregroundColor: Colors.black,
+                    ),
+                    icon: const Icon(Icons.arrow_upward),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
