@@ -1,6 +1,7 @@
 
 import 'dart:async';
 import 'dart:convert';
+import 'package:http/http.dart' as http;
 
 import 'package:flutter/material.dart';
 import 'package:google_generative_ai/google_generative_ai.dart';
@@ -21,6 +22,109 @@ const panel = Color(0xFF1B1C19);
 class AsistanApp extends StatelessWidget {
   const AsistanApp({super.key});
 
+static const String _remoteConfigUrl =
+    'https://raw.githubusercontent.com/ibr61591-arch/Kisisel-asistan-/main/uzaktan_ayarlar.json';
+
+bool _remoteUpdateLoading = false;
+
+Future<void> _checkRemoteSettings({bool showMessage = true}) async {
+  if (_remoteUpdateLoading) return;
+
+  setState(() => _remoteUpdateLoading = true);
+
+  try {
+    final response = await http.get(
+      Uri.parse(_remoteConfigUrl),
+      headers: {
+        'Cache-Control': 'no-cache',
+        'Pragma': 'no-cache',
+      },
+    ).timeout(const Duration(seconds: 15));
+
+    if (response.statusCode != 200) {
+      throw Exception('GitHub bağlantı hatası: ${response.statusCode}');
+    }
+
+    final data = jsonDecode(utf8.decode(response.bodyBytes));
+
+    if (data is! Map<String, dynamic>) {
+      throw const FormatException('JSON biçimi geçersiz.');
+    }
+
+    if (data['remote_update_enabled'] != true) {
+      if (showMessage && mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Uzaktan güncelleme kapalı.')),
+        );
+      }
+      return;
+    }
+
+    final newModel = data['model'];
+    final newPrompt = data['system_prompt'];
+    final newVoice = data['voice_reply'];
+    final configVersion = data['config_version'];
+
+    final prefs = await SharedPreferences.getInstance();
+
+    if (newModel is String && newModel.trim().isNotEmpty) {
+      await prefs.setString('gemini_model', newModel.trim());
+    }
+
+    if (newPrompt is String && newPrompt.trim().isNotEmpty) {
+      await prefs.setString('system_prompt', newPrompt.trim());
+    }
+
+    if (newVoice is bool) {
+      await prefs.setBool('voice_reply', newVoice);
+    }
+
+    if (configVersion is String) {
+      await prefs.setString('remote_config_version', configVersion);
+    }
+
+    if (!mounted) return;
+
+    setState(() {
+      if (newModel is String && newModel.trim().isNotEmpty) {
+        _model = newModel.trim();
+      }
+
+      if (newPrompt is String && newPrompt.trim().isNotEmpty) {
+        _systemPrompt = newPrompt.trim();
+      }
+
+      if (newVoice is bool) {
+        _voiceReply = newVoice;
+      }
+    });
+
+    if (showMessage && mounted) {
+      final announcement = data['announcement'];
+
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            announcement is String && announcement.isNotEmpty
+                ? announcement
+                : 'Uzaktan ayarlar güncellendi.',
+          ),
+        ),
+      );
+    }
+  } catch (e) {
+    if (showMessage && mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Ayarlar alınamadı: $e')),
+      );
+    }
+  } finally {
+    if (mounted) {
+      setState(() => _remoteUpdateLoading = false);
+    }
+  }
+}
+  
   @override
   Widget build(BuildContext context) {
     return MaterialApp(
@@ -124,7 +228,7 @@ class _AsistanEkraniState extends State<AsistanEkrani> {
     });
 
     await _tts.setLanguage('tr-TR');
-
+    await _checkRemoteSettings(showMessage: false);
     if (_apiKey.isEmpty && mounted) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted) _settings();
@@ -531,6 +635,22 @@ Görselde seçilemeyen ayrıntılar hakkında kesin konuşma.
               ],
             ),
             actions: [
+              IconButton(
+  tooltip: 'Uzaktan ayarları güncelle',
+  onPressed: _remoteUpdateLoading
+      ? null
+      : () => _checkRemoteSettings(),
+  icon: _remoteUpdateLoading
+      ? const SizedBox(
+          width: 20,
+          height: 20,
+          child: CircularProgressIndicator(
+            strokeWidth: 2,
+            color: gold,
+          ),
+        )
+      : const Icon(Icons.cloud_sync, color: gold),
+),
               TextButton(
                 onPressed: () => Navigator.pop(ctx),
                 child: const Text('İptal'),
