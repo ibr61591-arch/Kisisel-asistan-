@@ -1,5 +1,7 @@
+
 {
-  "versiyon": "2.0.0",
-  "model": "gemini-3.8-flash",
-  "not": "Uzaktan ayar yükleme bu sürümde kapalıdır; model uygulama ayarlarından değiştirilebilir."
+  "version": "2.1.0",
+  "apk_url": "GITHUB_RELEASE_APK_LINKI",
+  "release_notes": "Uzaktan güncelleme sistemi eklendi.",
+  "force_update": false
 }
