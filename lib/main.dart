@@ -7,6 +7,7 @@ import 'package:google_generative_ai/google_generative_ai.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:speech_to_text/speech_to_text.dart' as stt;
 import 'package:flutter_tts/flutter_tts.dart';
+import 'package:image_picker/image_picker.dart';
 
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
@@ -72,6 +73,7 @@ class _AsistanEkraniState extends State<AsistanEkrani> {
   final _scroll = ScrollController();
   final _speech = stt.SpeechToText();
   final _tts = FlutterTts();
+  final _picker = ImagePicker();
 
   final List<Map<String, String>> _messages = [];
 
@@ -79,7 +81,9 @@ class _AsistanEkraniState extends State<AsistanEkrani> {
   String _model = 'gemini-3.8-flash';
 
   String _systemPrompt =
-      'Sen Türkçe konuşan, açık, doğru ve yardımcı bir kişisel yapay zeka asistanısın. Bilmediğin konularda bunu açıkça belirt.';
+      'Sen Türkçe konuşan, açık, doğru ve yardımcı bir kişisel yapay zeka asistanısın. '
+      'Fotoğrafları dikkatlice incele. Görmediğin ayrıntıları uydurma. '
+      'Bilmediğin konularda bunu açıkça belirt.';
 
   bool _loading = false;
   bool _listening = false;
@@ -98,13 +102,8 @@ class _AsistanEkraniState extends State<AsistanEkrani> {
 
     setState(() {
       _apiKey = prefs.getString('gemini_api_key') ?? '';
-
-      _model = prefs.getString('gemini_model') ??
-          'gemini-3.8-flash';
-
-      _systemPrompt =
-          prefs.getString('system_prompt') ?? _systemPrompt;
-
+      _model = prefs.getString('gemini_model') ?? 'gemini-3.8-flash';
+      _systemPrompt = prefs.getString('system_prompt') ?? _systemPrompt;
       _voiceReply = prefs.getBool('voice_reply') ?? true;
 
       final raw = prefs.getString('chat_history');
@@ -133,12 +132,21 @@ class _AsistanEkraniState extends State<AsistanEkrani> {
     }
   }
 
+  // Fotoğrafların büyük verilerini sohbet geçmişine kaydetmiyoruz.
+  // Böylece cihaz hafızası gereksiz yere dolmaz.
   Future<void> _saveHistory() async {
     final prefs = await SharedPreferences.getInstance();
 
+    final history = _messages.map((message) {
+      return {
+        'role': message['role'] ?? '',
+        'text': message['text'] ?? '',
+      };
+    }).toList();
+
     await prefs.setString(
       'chat_history',
-      jsonEncode(_messages),
+      jsonEncode(history),
     );
   }
 
@@ -196,8 +204,7 @@ class _AsistanEkraniState extends State<AsistanEkrani> {
                       ),
                       Text(
                         'API anahtarı cihazda saklanır. '
-                        'APK içerisindeki istemci anahtarı '
-                        'tamamen gizli değildir.',
+                        'İstemci uygulamasında kullanılan anahtar tamamen gizli değildir.',
                         style: TextStyle(
                           color: Colors.grey.shade400,
                           fontSize: 12,
@@ -217,38 +224,20 @@ class _AsistanEkraniState extends State<AsistanEkrani> {
                       foregroundColor: Colors.black,
                     ),
                     onPressed: () async {
-                      final prefs =
-                          await SharedPreferences.getInstance();
+                      final prefs = await SharedPreferences.getInstance();
 
                       final newKey = key.text.trim();
-
                       final newModel = model.text.trim().isEmpty
                           ? 'gemini-3.8-flash'
                           : model.text.trim();
-
                       final newPrompt = prompt.text.trim().isEmpty
                           ? _systemPrompt
                           : prompt.text.trim();
 
-                      await prefs.setString(
-                        'gemini_api_key',
-                        newKey,
-                      );
-
-                      await prefs.setString(
-                        'gemini_model',
-                        newModel,
-                      );
-
-                      await prefs.setString(
-                        'system_prompt',
-                        newPrompt,
-                      );
-
-                      await prefs.setBool(
-                        'voice_reply',
-                        voice,
-                      );
+                      await prefs.setString('gemini_api_key', newKey);
+                      await prefs.setString('gemini_model', newModel);
+                      await prefs.setString('system_prompt', newPrompt);
+                      await prefs.setBool('voice_reply', voice);
 
                       if (!mounted) return;
 
@@ -278,7 +267,36 @@ class _AsistanEkraniState extends State<AsistanEkrani> {
     }
   }
 
-  Future<String> _ask(String question) async {
+  List<Map<String, String>> _recentHistory() {
+    final previous = _messages.length > 1
+        ? _messages.sublist(0, _messages.length - 1)
+        : <Map<String, String>>[];
+
+    final recent = previous.length > 12
+        ? previous.sublist(previous.length - 12)
+        : previous;
+
+    return recent;
+  }
+
+  String _makePrompt(String question) {
+    final history = _recentHistory().map((m) {
+      final role = m['role'] == 'user' ? 'Kullanıcı' : 'Asistan';
+      return '$role: ${m['text'] ?? ''}';
+    }).join('\n');
+
+    return '''
+$_systemPrompt
+
+Önceki konuşma:
+$history
+
+Kullanıcının yeni mesajı:
+$question
+''';
+  }
+
+  Future<String> _generate(Content content) async {
     if (_apiKey.trim().isEmpty) {
       return 'Önce Ayarlar bölümünden Gemini API anahtarını eklemelisin.';
     }
@@ -289,43 +307,11 @@ class _AsistanEkraniState extends State<AsistanEkrani> {
         apiKey: _apiKey.trim(),
       );
 
-      // Son eklenen mesaj mevcut sorumuzdur.
-      // Bu nedenle geçmişten çıkarıyoruz.
-      final previousMessages = _messages.length > 1
-          ? _messages.sublist(0, _messages.length - 1)
-          : <Map<String, String>>[];
-
-      final recent = previousMessages.length > 12
-          ? previousMessages.sublist(
-              previousMessages.length - 12,
-            )
-          : previousMessages;
-
-      final history = recent.map((m) {
-        final role = m['role'] == 'user'
-            ? 'Kullanıcı'
-            : 'Asistan';
-
-        return '$role: ${m['text'] ?? ''}';
-      }).join('\n');
-
-      final prompt = '''
-$_systemPrompt
-
-Önceki konuşma:
-$history
-
-Kullanıcının yeni mesajı:
-$question
-''';
-
       for (int attempt = 1; attempt <= 3; attempt++) {
         try {
           final result = await ai.generateContent(
-            [Content.text(prompt)],
-          ).timeout(
-            const Duration(seconds: 120),
-          );
+            [content],
+          ).timeout(const Duration(seconds: 120));
 
           final answer = result.text?.trim();
 
@@ -357,15 +343,39 @@ $question
           }
         }
 
-        await Future.delayed(
-          Duration(seconds: attempt * 2),
-        );
+        await Future.delayed(Duration(seconds: attempt * 2));
       }
 
       return 'Bağlantı kurulamadı. Tekrar dene.';
     } catch (e) {
       return 'Gemini bağlantı hatası: $e';
     }
+  }
+
+  Future<String> _ask(String question) {
+    final prompt = _makePrompt(question);
+    return _generate(Content.text(prompt));
+  }
+
+  Future<String> _askImage(
+    String question,
+    List<int> imageBytes,
+    String mimeType,
+  ) {
+    final prompt = '''
+${_makePrompt(question)}
+
+Kullanıcı ayrıca bir fotoğraf gönderdi.
+Fotoğrafı incele ve sorusuna fotoğrafa dayanarak cevap ver.
+Görselde seçilemeyen ayrıntılar hakkında kesin konuşma.
+''';
+
+    final content = Content.multi([
+      TextPart(prompt),
+      DataPart(mimeType, imageBytes),
+    ]);
+
+    return _generate(content);
   }
 
   Future<void> _send([String? value]) async {
@@ -380,14 +390,12 @@ $question
         'role': 'user',
         'text': question,
       });
-
       _loading = true;
     });
 
     await _saveHistory();
 
     if (!mounted) return;
-
     _toBottom();
 
     final answer = await _ask(question);
@@ -399,14 +407,210 @@ $question
         'role': 'assistant',
         'text': answer,
       });
-
       _loading = false;
     });
 
     await _saveHistory();
 
     if (!mounted) return;
+    _toBottom();
 
+    if (_voiceReply) {
+      await _tts.speak(answer);
+    }
+  }
+
+  // Galeri veya kamera seçimi
+  Future<void> _showImageOptions() async {
+    if (_loading) return;
+
+    await showModalBottomSheet<void>(
+      context: context,
+      backgroundColor: panel,
+      builder: (ctx) {
+        return SafeArea(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const Padding(
+                padding: EdgeInsets.all(16),
+                child: Text(
+                  'Fotoğraf ekle',
+                  style: TextStyle(
+                    fontSize: 18,
+                    fontWeight: FontWeight.bold,
+                  ),
+                ),
+              ),
+              ListTile(
+                leading: const Icon(Icons.photo_library, color: gold),
+                title: const Text('Galeriden seç'),
+                onTap: () {
+                  Navigator.pop(ctx);
+                  _pickImage(ImageSource.gallery);
+                },
+              ),
+              ListTile(
+                leading: const Icon(Icons.camera_alt, color: gold),
+                title: const Text('Kamerayla fotoğraf çek'),
+                onTap: () {
+                  Navigator.pop(ctx);
+                  _pickImage(ImageSource.camera);
+                },
+              ),
+              const SizedBox(height: 10),
+            ],
+          ),
+        );
+      },
+    );
+  }
+
+  String _getMimeType(String path) {
+    final extension = path.split('.').last.toLowerCase();
+
+    switch (extension) {
+      case 'png':
+        return 'image/png';
+      case 'webp':
+        return 'image/webp';
+      case 'gif':
+        return 'image/gif';
+      case 'heic':
+        return 'image/heic';
+      default:
+        return 'image/jpeg';
+    }
+  }
+
+  Future<void> _pickImage(ImageSource source) async {
+    if (_loading) return;
+
+    try {
+      final XFile? picked = await _picker.pickImage(
+        source: source,
+        imageQuality: 80,
+        maxWidth: 1600,
+        maxHeight: 1600,
+      );
+
+      if (picked == null || !mounted) return;
+
+      final bytes = await picked.readAsBytes();
+      final mimeType = _getMimeType(picked.path);
+
+      final questionController = TextEditingController();
+
+      final question = await showDialog<String>(
+        context: context,
+        builder: (ctx) {
+          return AlertDialog(
+            backgroundColor: panel,
+            title: const Text('Fotoğrafı incele'),
+            content: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                ClipRRect(
+                  borderRadius: BorderRadius.circular(12),
+                  child: Image.memory(
+                    bytes,
+                    height: 180,
+                    width: double.infinity,
+                    fit: BoxFit.cover,
+                  ),
+                ),
+                const SizedBox(height: 14),
+                TextField(
+                  controller: questionController,
+                  autofocus: true,
+                  maxLines: 3,
+                  decoration: const InputDecoration(
+                    hintText: 'Bu fotoğraf hakkında ne öğrenmek istiyorsun?',
+                  ),
+                ),
+              ],
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(ctx),
+                child: const Text('İptal'),
+              ),
+              FilledButton(
+                style: FilledButton.styleFrom(
+                  backgroundColor: gold,
+                  foregroundColor: Colors.black,
+                ),
+                onPressed: () {
+                  Navigator.pop(ctx, questionController.text);
+                },
+                child: const Text('Gönder'),
+              ),
+            ],
+          );
+        },
+      );
+
+      questionController.dispose();
+
+      if (question == null || !mounted) return;
+
+      final prompt = question.trim().isEmpty
+          ? 'Bu fotoğrafı ayrıntılı şekilde incele ve bana açıkla.'
+          : question.trim();
+
+      await _sendImage(bytes, mimeType, prompt);
+    } catch (e) {
+      if (!mounted) return;
+
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('Fotoğraf alınamadı: $e'),
+        ),
+      );
+    }
+  }
+
+  Future<void> _sendImage(
+    List<int> bytes,
+    String mimeType,
+    String question,
+  ) async {
+    if (_loading) return;
+
+    setState(() {
+      _messages.add({
+        'role': 'user',
+        'text': question,
+        'image': base64Encode(bytes),
+        'mime': mimeType,
+      });
+      _loading = true;
+    });
+
+    await _saveHistory();
+
+    if (!mounted) return;
+    _toBottom();
+
+    final answer = await _askImage(
+      question,
+      bytes,
+      mimeType,
+    );
+
+    if (!mounted) return;
+
+    setState(() {
+      _messages.add({
+        'role': 'assistant',
+        'text': answer,
+      });
+      _loading = false;
+    });
+
+    await _saveHistory();
+
+    if (!mounted) return;
     _toBottom();
 
     if (_voiceReply) {
@@ -439,8 +643,7 @@ $question
 
     final available = await _speech.initialize(
       onStatus: (status) {
-        if ((status == 'done' ||
-                status == 'notListening') &&
+        if ((status == 'done' || status == 'notListening') &&
             mounted) {
           setState(() => _listening = false);
         }
@@ -462,7 +665,6 @@ $question
           ),
         ),
       );
-
       return;
     }
 
@@ -474,14 +676,12 @@ $question
         if (!mounted) return;
 
         _input.text = result.recognizedWords;
-
         _input.selection = TextSelection.collapsed(
           offset: _input.text.length,
         );
 
         if (result.finalResult) {
           setState(() => _listening = false);
-
           _send(result.recognizedWords);
         }
       },
@@ -539,6 +739,35 @@ $question
     super.dispose();
   }
 
+  Widget _messageContent(Map<String, String> message) {
+    final image = message['image'];
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        if (image != null && image.isNotEmpty) ...[
+          ClipRRect(
+            borderRadius: BorderRadius.circular(12),
+            child: Image.memory(
+              base64Decode(image),
+              width: 230,
+              height: 190,
+              fit: BoxFit.cover,
+            ),
+          ),
+          const SizedBox(height: 10),
+        ],
+        SelectableText(
+          message['text'] ?? '',
+          style: const TextStyle(
+            fontSize: 15,
+            height: 1.4,
+          ),
+        ),
+      ],
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     return Scaffold(
@@ -594,7 +823,7 @@ $question
                           ),
                           const SizedBox(height: 8),
                           Text(
-                            'Mesajını yazabilir veya mikrofonu kullanabilirsin.',
+                            'Mesaj yazabilir, konuşabilir veya fotoğraf gönderebilirsin.',
                             textAlign: TextAlign.center,
                             style: TextStyle(
                               color: Colors.grey.shade500,
@@ -609,8 +838,7 @@ $question
                     padding: const EdgeInsets.all(14),
                     itemCount: _messages.length,
                     itemBuilder: (ctx, i) {
-                      final user =
-                          _messages[i]['role'] == 'user';
+                      final user = _messages[i]['role'] == 'user';
 
                       return Align(
                         alignment: user
@@ -619,12 +847,9 @@ $question
                         child: Container(
                           constraints: BoxConstraints(
                             maxWidth:
-                                MediaQuery.of(context).size.width *
-                                    .84,
+                                MediaQuery.of(context).size.width * .84,
                           ),
-                          margin: const EdgeInsets.symmetric(
-                            vertical: 6,
-                          ),
+                          margin: const EdgeInsets.symmetric(vertical: 6),
                           padding: const EdgeInsets.symmetric(
                             horizontal: 15,
                             vertical: 12,
@@ -640,13 +865,7 @@ $question
                             ),
                             borderRadius: BorderRadius.circular(18),
                           ),
-                          child: SelectableText(
-                            _messages[i]['text'] ?? '',
-                            style: const TextStyle(
-                              fontSize: 15,
-                              height: 1.4,
-                            ),
-                          ),
+                          child: _messageContent(_messages[i]),
                         ),
                       );
                     },
@@ -663,12 +882,7 @@ $question
           SafeArea(
             top: false,
             child: Padding(
-              padding: const EdgeInsets.fromLTRB(
-                10,
-                9,
-                10,
-                10,
-              ),
+              padding: const EdgeInsets.fromLTRB(8, 9, 8, 10),
               child: Row(
                 crossAxisAlignment: CrossAxisAlignment.end,
                 children: [
@@ -683,13 +897,21 @@ $question
                           : gold,
                     ),
                     icon: Icon(
-                      _listening
-                          ? Icons.mic
-                          : Icons.mic_none,
+                      _listening ? Icons.mic : Icons.mic_none,
                     ),
                   ),
 
-                  const SizedBox(width: 7),
+                  IconButton.filledTonal(
+                    tooltip: 'Fotoğraf ekle',
+                    onPressed: _loading ? null : _showImageOptions,
+                    style: IconButton.styleFrom(
+                      backgroundColor: panel,
+                      foregroundColor: gold,
+                    ),
+                    icon: const Icon(Icons.add_a_photo_outlined),
+                  ),
+
+                  const SizedBox(width: 4),
 
                   Expanded(
                     child: TextField(
@@ -701,14 +923,14 @@ $question
                       decoration: const InputDecoration(
                         hintText: 'Mesajını yaz...',
                         contentPadding: EdgeInsets.symmetric(
-                          horizontal: 16,
+                          horizontal: 14,
                           vertical: 13,
                         ),
                       ),
                     ),
                   ),
 
-                  const SizedBox(width: 7),
+                  const SizedBox(width: 6),
 
                   IconButton.filled(
                     onPressed: _loading ? null : _send,
