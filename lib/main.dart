@@ -173,6 +173,110 @@ class AsistanEkrani extends StatefulWidget {
 }
 
 class _AsistanEkraniState extends State<AsistanEkrani> {
+  
+static const String _remoteConfigUrl =
+    'https://raw.githubusercontent.com/ibr61591-arch/Kisisel-asistan-/main/uzaktan_ayarlar.json';
+
+bool _remoteUpdateLoading = false;
+
+Future<void> _checkRemoteSettings({bool showMessage = true}) async {
+  if (_remoteUpdateLoading) return;
+
+  setState(() => _remoteUpdateLoading = true);
+
+  try {
+    final response = await http.get(
+      Uri.parse(_remoteConfigUrl),
+      headers: {
+        'Cache-Control': 'no-cache',
+        'Pragma': 'no-cache',
+      },
+    ).timeout(const Duration(seconds: 15));
+
+    if (response.statusCode != 200) {
+      throw Exception('GitHub bağlantı hatası: ${response.statusCode}');
+    }
+
+    final data = jsonDecode(utf8.decode(response.bodyBytes));
+
+    if (data is! Map<String, dynamic>) {
+      throw const FormatException('JSON biçimi geçersiz.');
+    }
+
+    if (data['remote_update_enabled'] != true) {
+      if (showMessage && mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Uzaktan güncelleme kapalı.')),
+        );
+      }
+      return;
+    }
+
+    final newModel = data['model'];
+    final newPrompt = data['system_prompt'];
+    final newVoice = data['voice_reply'];
+    final configVersion = data['config_version'];
+
+    final prefs = await SharedPreferences.getInstance();
+
+    if (newModel is String && newModel.trim().isNotEmpty) {
+      await prefs.setString('gemini_model', newModel.trim());
+    }
+
+    if (newPrompt is String && newPrompt.trim().isNotEmpty) {
+      await prefs.setString('system_prompt', newPrompt.trim());
+    }
+
+    if (newVoice is bool) {
+      await prefs.setBool('voice_reply', newVoice);
+    }
+
+    if (configVersion is String) {
+      await prefs.setString('remote_config_version', configVersion);
+    }
+
+    if (!mounted) return;
+
+    setState(() {
+      if (newModel is String && newModel.trim().isNotEmpty) {
+        _model = newModel.trim();
+      }
+
+      if (newPrompt is String && newPrompt.trim().isNotEmpty) {
+        _systemPrompt = newPrompt.trim();
+      }
+
+      if (newVoice is bool) {
+        _voiceReply = newVoice;
+      }
+    });
+
+    if (showMessage && mounted) {
+      final announcement = data['announcement'];
+
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            announcement is String && announcement.isNotEmpty
+                ? announcement
+                : 'Uzaktan ayarlar güncellendi.',
+          ),
+        ),
+      );
+    }
+  } catch (e) {
+    if (showMessage && mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Ayarlar alınamadı: $e')),
+      );
+    }
+  } finally {
+    if (mounted) {
+      setState(() => _remoteUpdateLoading = false);
+    }
+  }
+}
+
   final _input = TextEditingController();
   final _scroll = ScrollController();
   final _speech = stt.SpeechToText();
