@@ -599,6 +599,8 @@ Görselde seçilemeyen ayrıntılar hakkında kesin konuşma.
       final bytes = await picked.readAsBytes();
       final mimeType = _getMimeType(picked.path);
 
+      if (!mounted) return;
+
       final questionController = TextEditingController();
 
       final question = await showDialog<String>(
