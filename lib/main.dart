@@ -1,6 +1,6 @@
-
 import 'dart:async';
 import 'dart:convert';
+import 'dart:typed_data';
 import 'package:http/http.dart' as http;
 
 import 'package:flutter/material.dart';
@@ -22,109 +22,6 @@ const panel = Color(0xFF1B1C19);
 class AsistanApp extends StatelessWidget {
   const AsistanApp({super.key});
 
-static const String _remoteConfigUrl =
-    'https://raw.githubusercontent.com/ibr61591-arch/Kisisel-asistan-/main/uzaktan_ayarlar.json';
-
-bool _remoteUpdateLoading = false;
-
-Future<void> _checkRemoteSettings({bool showMessage = true}) async {
-  if (_remoteUpdateLoading) return;
-
-  setState(() => _remoteUpdateLoading = true);
-
-  try {
-    final response = await http.get(
-      Uri.parse(_remoteConfigUrl),
-      headers: {
-        'Cache-Control': 'no-cache',
-        'Pragma': 'no-cache',
-      },
-    ).timeout(const Duration(seconds: 15));
-
-    if (response.statusCode != 200) {
-      throw Exception('GitHub bağlantı hatası: ${response.statusCode}');
-    }
-
-    final data = jsonDecode(utf8.decode(response.bodyBytes));
-
-    if (data is! Map<String, dynamic>) {
-      throw const FormatException('JSON biçimi geçersiz.');
-    }
-
-    if (data['remote_update_enabled'] != true) {
-      if (showMessage && mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Uzaktan güncelleme kapalı.')),
-        );
-      }
-      return;
-    }
-
-    final newModel = data['model'];
-    final newPrompt = data['system_prompt'];
-    final newVoice = data['voice_reply'];
-    final configVersion = data['config_version'];
-
-    final prefs = await SharedPreferences.getInstance();
-
-    if (newModel is String && newModel.trim().isNotEmpty) {
-      await prefs.setString('gemini_model', newModel.trim());
-    }
-
-    if (newPrompt is String && newPrompt.trim().isNotEmpty) {
-      await prefs.setString('system_prompt', newPrompt.trim());
-    }
-
-    if (newVoice is bool) {
-      await prefs.setBool('voice_reply', newVoice);
-    }
-
-    if (configVersion is String) {
-      await prefs.setString('remote_config_version', configVersion);
-    }
-
-    if (!mounted) return;
-
-    setState(() {
-      if (newModel is String && newModel.trim().isNotEmpty) {
-        _model = newModel.trim();
-      }
-
-      if (newPrompt is String && newPrompt.trim().isNotEmpty) {
-        _systemPrompt = newPrompt.trim();
-      }
-
-      if (newVoice is bool) {
-        _voiceReply = newVoice;
-      }
-    });
-
-    if (showMessage && mounted) {
-      final announcement = data['announcement'];
-
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(
-            announcement is String && announcement.isNotEmpty
-                ? announcement
-                : 'Uzaktan ayarlar güncellendi.',
-          ),
-        ),
-      );
-    }
-  } catch (e) {
-    if (showMessage && mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Ayarlar alınamadı: $e')),
-      );
-    }
-  } finally {
-    if (mounted) {
-      setState(() => _remoteUpdateLoading = false);
-    }
-  }
-}
-  
   @override
   Widget build(BuildContext context) {
     return MaterialApp(
@@ -151,7 +48,7 @@ Future<void> _checkRemoteSettings({bool showMessage = true}) async {
           enabledBorder: OutlineInputBorder(
             borderRadius: BorderRadius.circular(16),
             borderSide: BorderSide(
-              color: gold.withOpacity(.25),
+              color: gold.withValues(alpha: 0.25),
             ),
           ),
           focusedBorder: OutlineInputBorder(
@@ -173,109 +70,10 @@ class AsistanEkrani extends StatefulWidget {
 }
 
 class _AsistanEkraniState extends State<AsistanEkrani> {
-  
-static const String _remoteConfigUrl =
-    'https://raw.githubusercontent.com/ibr61591-arch/Kisisel-asistan-/main/uzaktan_ayarlar.json';
+  static const String _remoteConfigUrl =
+      'https://githubusercontent.com';
 
-bool _remoteUpdateLoading = false;
-
-Future<void> _checkRemoteSettings({bool showMessage = true}) async {
-  if (_remoteUpdateLoading) return;
-
-  setState(() => _remoteUpdateLoading = true);
-
-  try {
-    final response = await http.get(
-      Uri.parse(_remoteConfigUrl),
-      headers: {
-        'Cache-Control': 'no-cache',
-        'Pragma': 'no-cache',
-      },
-    ).timeout(const Duration(seconds: 15));
-
-    if (response.statusCode != 200) {
-      throw Exception('GitHub bağlantı hatası: ${response.statusCode}');
-    }
-
-    final data = jsonDecode(utf8.decode(response.bodyBytes));
-
-    if (data is! Map<String, dynamic>) {
-      throw const FormatException('JSON biçimi geçersiz.');
-    }
-
-    if (data['remote_update_enabled'] != true) {
-      if (showMessage && mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Uzaktan güncelleme kapalı.')),
-        );
-      }
-      return;
-    }
-
-    final newModel = data['model'];
-    final newPrompt = data['system_prompt'];
-    final newVoice = data['voice_reply'];
-    final configVersion = data['config_version'];
-
-    final prefs = await SharedPreferences.getInstance();
-
-    if (newModel is String && newModel.trim().isNotEmpty) {
-      await prefs.setString('gemini_model', newModel.trim());
-    }
-
-    if (newPrompt is String && newPrompt.trim().isNotEmpty) {
-      await prefs.setString('system_prompt', newPrompt.trim());
-    }
-
-    if (newVoice is bool) {
-      await prefs.setBool('voice_reply', newVoice);
-    }
-
-    if (configVersion is String) {
-      await prefs.setString('remote_config_version', configVersion);
-    }
-
-    if (!mounted) return;
-
-    setState(() {
-      if (newModel is String && newModel.trim().isNotEmpty) {
-        _model = newModel.trim();
-      }
-
-      if (newPrompt is String && newPrompt.trim().isNotEmpty) {
-        _systemPrompt = newPrompt.trim();
-      }
-
-      if (newVoice is bool) {
-        _voiceReply = newVoice;
-      }
-    });
-
-    if (showMessage && mounted) {
-      final announcement = data['announcement'];
-
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(
-            announcement is String && announcement.isNotEmpty
-                ? announcement
-                : 'Uzaktan ayarlar güncellendi.',
-          ),
-        ),
-      );
-    }
-  } catch (e) {
-    if (showMessage && mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Ayarlar alınamadı: $e')),
-      );
-    }
-  } finally {
-    if (mounted) {
-      setState(() => _remoteUpdateLoading = false);
-    }
-  }
-}
+  bool _remoteUpdateLoading = false;
 
   final _input = TextEditingController();
   final _scroll = ScrollController();
@@ -301,6 +99,104 @@ Future<void> _checkRemoteSettings({bool showMessage = true}) async {
   void initState() {
     super.initState();
     _load();
+  }
+
+  Future<void> _checkRemoteSettings({bool showMessage = true}) async {
+    if (_remoteUpdateLoading) return;
+
+    setState(() => _remoteUpdateLoading = true);
+
+    try {
+      final response = await http.get(
+        Uri.parse(_remoteConfigUrl),
+        headers: {
+          'Cache-Control': 'no-cache',
+          'Pragma': 'no-cache',
+        },
+      ).timeout(const Duration(seconds: 15));
+
+      if (response.statusCode != 200) {
+        throw Exception('GitHub bağlantı hatası: ${response.statusCode}');
+      }
+
+      final data = jsonDecode(utf8.decode(response.bodyBytes));
+
+      if (data is! Map<String, dynamic>) {
+        throw const FormatException('JSON biçimi geçersiz.');
+      }
+
+      if (data['remote_update_enabled'] != true) {
+        if (showMessage && mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(content: Text('Uzaktan güncelleme kapalı.')),
+          );
+        }
+        return;
+      }
+
+      final newModel = data['model'];
+      final newPrompt = data['system_prompt'];
+      final newVoice = data['voice_reply'];
+      final configVersion = data['config_version'];
+
+      final prefs = await SharedPreferences.getInstance();
+
+      if (newModel is String && newModel.trim().isNotEmpty) {
+        await prefs.setString('gemini_model', newModel.trim());
+      }
+
+      if (newPrompt is String && newPrompt.trim().isNotEmpty) {
+        await prefs.setString('system_prompt', newPrompt.trim());
+      }
+
+      if (newVoice is bool) {
+        await prefs.setBool('voice_reply', newVoice);
+      }
+
+      if (configVersion is String) {
+        await prefs.setString('remote_config_version', configVersion);
+      }
+
+      if (!mounted) return;
+
+      setState(() {
+        if (newModel is String && newModel.trim().isNotEmpty) {
+          _model = newModel.trim();
+        }
+
+        if (newPrompt is String && newPrompt.trim().isNotEmpty) {
+          _systemPrompt = newPrompt.trim();
+        }
+
+        if (newVoice is bool) {
+          _voiceReply = newVoice;
+        }
+      });
+
+      if (showMessage && mounted) {
+        final announcement = data['announcement'];
+
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              announcement is String && announcement.isNotEmpty
+                  ? announcement
+                  : 'Uzaktan ayarlar güncellendi.',
+            ),
+          ),
+        );
+      }
+    } catch (e) {
+      if (showMessage && mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Ayarlar alınamadı: $e')),
+        );
+      }
+    } finally {
+      if (mounted) {
+        setState(() => _remoteUpdateLoading = false);
+      }
+    }
   }
 
   Future<void> _load() async {
@@ -333,15 +229,13 @@ Future<void> _checkRemoteSettings({bool showMessage = true}) async {
 
     await _tts.setLanguage('tr-TR');
     await _checkRemoteSettings(showMessage: false);
+
     if (_apiKey.isEmpty && mounted) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted) _settings();
       });
     }
   }
-
-  // Fotoğrafların büyük verilerini sohbet geçmişine kaydetmiyoruz.
-  // Böylece cihaz hafızası gereksiz yere dolmaz.
   Future<void> _saveHistory() async {
     final prefs = await SharedPreferences.getInstance();
 
@@ -404,7 +298,7 @@ Future<void> _checkRemoteSettings({bool showMessage = true}) async {
                       SwitchListTile(
                         contentPadding: EdgeInsets.zero,
                         title: const Text('Yanıtları sesli oku'),
-                        activeColor: gold,
+                        activeThumbColor: gold,
                         value: voice,
                         onChanged: (v) {
                           setDialog(() => voice = v);
@@ -567,7 +461,7 @@ $question
 
   Future<String> _askImage(
     String question,
-    List<int> imageBytes,
+    Uint8List imageBytes,
     String mimeType,
   ) {
     final prompt = '''
@@ -627,8 +521,6 @@ Görselde seçilemeyen ayrıntılar hakkında kesin konuşma.
       await _tts.speak(answer);
     }
   }
-
-  // Galeri veya kamera seçimi
   Future<void> _showImageOptions() async {
     if (_loading) return;
 
@@ -739,22 +631,6 @@ Görselde seçilemeyen ayrıntılar hakkında kesin konuşma.
               ],
             ),
             actions: [
-              IconButton(
-  tooltip: 'Uzaktan ayarları güncelle',
-  onPressed: _remoteUpdateLoading
-      ? null
-      : () => _checkRemoteSettings(),
-  icon: _remoteUpdateLoading
-      ? const SizedBox(
-          width: 20,
-          height: 20,
-          child: CircularProgressIndicator(
-            strokeWidth: 2,
-            color: gold,
-          ),
-        )
-      : const Icon(Icons.cloud_sync, color: gold),
-),
               TextButton(
                 onPressed: () => Navigator.pop(ctx),
                 child: const Text('İptal'),
@@ -795,7 +671,7 @@ Görselde seçilemeyen ayrıntılar hakkında kesin konuşma.
   }
 
   Future<void> _sendImage(
-    List<int> bytes,
+    Uint8List bytes,
     String mimeType,
     String question,
   ) async {
@@ -867,8 +743,7 @@ Görselde seçilemeyen ayrıntılar hakkında kesin konuşma.
 
     final available = await _speech.initialize(
       onStatus: (status) {
-        if ((status == 'done' || status == 'notListening') &&
-            mounted) {
+        if ((status == 'done' || status == 'notListening') && mounted) {
           setState(() => _listening = false);
         }
       },
@@ -1010,6 +885,21 @@ Görselde seçilemeyen ayrıntılar hakkında kesin konuşma.
         ),
         actions: [
           IconButton(
+            tooltip: 'Uzaktan ayarları güncelle',
+            onPressed:
+                _remoteUpdateLoading ? null : () => _checkRemoteSettings(),
+            icon: _remoteUpdateLoading
+                ? const SizedBox(
+                    width: 20,
+                    height: 20,
+                    child: CircularProgressIndicator(
+                      strokeWidth: 2,
+                      color: gold,
+                    ),
+                  )
+                : const Icon(Icons.cloud_sync, color: gold),
+          ),
+          IconButton(
             tooltip: 'Sohbeti temizle',
             onPressed: _clear,
             icon: const Icon(Icons.delete_outline),
@@ -1029,147 +919,3 @@ Görselde seçilemeyen ayrıntılar hakkında kesin konuşma.
                     child: Padding(
                       padding: const EdgeInsets.all(28),
                       child: Column(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          const Icon(
-                            Icons.auto_awesome,
-                            size: 56,
-                            color: gold,
-                          ),
-                          const SizedBox(height: 16),
-                          const Text(
-                            'Merhaba! Nasıl yardımcı olabilirim?',
-                            textAlign: TextAlign.center,
-                            style: TextStyle(
-                              fontSize: 20,
-                              fontWeight: FontWeight.w600,
-                            ),
-                          ),
-                          const SizedBox(height: 8),
-                          Text(
-                            'Mesaj yazabilir, konuşabilir veya fotoğraf gönderebilirsin.',
-                            textAlign: TextAlign.center,
-                            style: TextStyle(
-                              color: Colors.grey.shade500,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  )
-                : ListView.builder(
-                    controller: _scroll,
-                    padding: const EdgeInsets.all(14),
-                    itemCount: _messages.length,
-                    itemBuilder: (ctx, i) {
-                      final user = _messages[i]['role'] == 'user';
-
-                      return Align(
-                        alignment: user
-                            ? Alignment.centerRight
-                            : Alignment.centerLeft,
-                        child: Container(
-                          constraints: BoxConstraints(
-                            maxWidth:
-                                MediaQuery.of(context).size.width * .84,
-                          ),
-                          margin: const EdgeInsets.symmetric(vertical: 6),
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 15,
-                            vertical: 12,
-                          ),
-                          decoration: BoxDecoration(
-                            color: user
-                                ? const Color(0xFF493A18)
-                                : panel,
-                            border: Border.all(
-                              color: user
-                                  ? gold.withOpacity(.45)
-                                  : Colors.white10,
-                            ),
-                            borderRadius: BorderRadius.circular(18),
-                          ),
-                          child: _messageContent(_messages[i]),
-                        ),
-                      );
-                    },
-                  ),
-          ),
-
-          if (_loading)
-            const LinearProgressIndicator(
-              minHeight: 2,
-              color: gold,
-              backgroundColor: panel,
-            ),
-
-          SafeArea(
-            top: false,
-            child: Padding(
-              padding: const EdgeInsets.fromLTRB(8, 9, 8, 10),
-              child: Row(
-                crossAxisAlignment: CrossAxisAlignment.end,
-                children: [
-                  IconButton.filledTonal(
-                    onPressed: _loading ? null : _listen,
-                    style: IconButton.styleFrom(
-                      backgroundColor: _listening
-                          ? Colors.red.shade900
-                          : panel,
-                      foregroundColor: _listening
-                          ? Colors.white
-                          : gold,
-                    ),
-                    icon: Icon(
-                      _listening ? Icons.mic : Icons.mic_none,
-                    ),
-                  ),
-
-                  IconButton.filledTonal(
-                    tooltip: 'Fotoğraf ekle',
-                    onPressed: _loading ? null : _showImageOptions,
-                    style: IconButton.styleFrom(
-                      backgroundColor: panel,
-                      foregroundColor: gold,
-                    ),
-                    icon: const Icon(Icons.add_a_photo_outlined),
-                  ),
-
-                  const SizedBox(width: 4),
-
-                  Expanded(
-                    child: TextField(
-                      controller: _input,
-                      minLines: 1,
-                      maxLines: 5,
-                      textInputAction: TextInputAction.send,
-                      onSubmitted: (_) => _send(),
-                      decoration: const InputDecoration(
-                        hintText: 'Mesajını yaz...',
-                        contentPadding: EdgeInsets.symmetric(
-                          horizontal: 14,
-                          vertical: 13,
-                        ),
-                      ),
-                    ),
-                  ),
-
-                  const SizedBox(width: 6),
-
-                  IconButton.filled(
-                    onPressed: _loading ? null : _send,
-                    style: IconButton.styleFrom(
-                      backgroundColor: gold,
-                      foregroundColor: Colors.black,
-                    ),
-                    icon: const Icon(Icons.arrow_upward),
-                  ),
-                ],
-              ),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
