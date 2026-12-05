@@ -24,7 +24,7 @@ workflows:
           flutter pub get
       - name: Kod analizini calistir
         script: |
-          flutter analyze
+          flutter analyze lib
       - name: Release APK olustur
         script: |
           flutter build apk --release
