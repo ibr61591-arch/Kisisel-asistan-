@@ -1,32 +1,51 @@
+
 workflows:
   android-apk-workflow:
     name: Kisisel AI Asistan - Android APK
     max_build_duration: 45
+
     environment:
+      groups:
+        - firebase
       flutter: stable
+
     scripts:
       - name: Android proje dosyalarini hazirla
         script: |
           flutter create . --platforms=android --org com.kisiselasistan
+
+      - name: Firebase dosyasini hazirla
+        script: |
+          mkdir -p android/app
+          echo "$GOOGLE_SERVICES_JSON" > android/app/google-services.json
+
       - name: Internet iznini ekle
         script: |
           python3 - <<'PY'
           from pathlib import Path
+
           p = Path("android/app/src/main/AndroidManifest.xml")
           s = p.read_text()
+
           permission = '<uses-permission android:name="android.permission.INTERNET"/>'
+
           if permission not in s:
-              s s = s.replace("<application", permission + "\n    <application", 1)
+              s = s.replace("<application", permission + "\n    <application", 1)
+
           p.write_text(s)
           PY
+
       - name: Paketleri indir
         script: |
           flutter pub get
+
       - name: Kod analizini calistir
         script: |
           flutter analyze lib --no-fatal-infos
+
       - name: Release APK olustur
         script: |
           flutter build apk --release
+
     artifacts:
       - build/app/outputs/flutter-apk/app-release.apk
