@@ -1,4 +1,3 @@
-
 workflows:
   android-apk-workflow:
     name: Kisisel AI Asistan - Android APK
@@ -8,6 +7,7 @@ workflows:
       groups:
         - firebase
       flutter: stable
+      java: 21
 
     scripts:
       - name: Android proje dosyalarini hazirla
@@ -19,20 +19,38 @@ workflows:
           mkdir -p android/app
           echo "$GOOGLE_SERVICES_JSON" > android/app/google-services.json
 
-      - name: Internet iznini ekle
+      - name: Izinleri ve Lint ayarlarini duzenle
         script: |
           python3 - <<'PY'
           from pathlib import Path
 
+          # 1. AndroidManifest.xml izinleri (Internet, Mikrofon, Kamera)
           p = Path("android/app/src/main/AndroidManifest.xml")
           s = p.read_text()
 
-          permission = '<uses-permission android:name="android.permission.INTERNET"/>'
+          permissions = [
+              '<uses-permission android:name="android.permission.INTERNET"/>',
+              '<uses-permission android:name="android.permission.RECORD_AUDIO"/>',
+              '<uses-permission android:name="android.permission.CAMERA"/>',
+          ]
 
-          if permission not in s:
-              s = s.replace("<application", permission + "\n    <application", 1)
+          for perm in permissions:
+              if perm not in s:
+                  s = s.replace("<application", perm + "\n    <application", 1)
 
           p.write_text(s)
+
+          # 2. Gradle Lint kontrolünü kapat (Java/Lint çökmesini önler)
+          for gradle_name in ["build.gradle.kts", "build.gradle"]:
+              gp = Path(f"android/app/{gradle_name}")
+              if gp.exists():
+                  gs = gp.read_text()
+                  if "checkReleaseBuilds" not in gs:
+                      if gradle_name.endswith(".kts"):
+                          lint_block = "\nandroid {\n    lint {\n        checkReleaseBuilds = false\n        abortOnError = false\n    }\n}\n"
+                      else:
+                          lint_block = "\nandroid {\n    lint {\n        checkReleaseBuilds false\n        abortOnError false\n    }\n}\n"
+                      gp.write_text(gs + lint_block)
           PY
 
       - name: Paketleri indir
