@@ -1,7 +1,9 @@
 
 {
-  "version": "2.1.0",
-  "apk_url": "GITHUB_RELEASE_APK_LINKI",
-  "release_notes": "Uzaktan güncelleme sistemi eklendi.",
-  "force_update": false
+  "config_version": "2.1.0",
+  "remote_update_enabled": true,
+  "model": "gemini-3.8-flash",
+  "system_prompt": "Sen Türkçe konuşan, açık, doğru ve yardımcı bir kişisel yapay zeka asistanısın. Fotoğrafları dikkatlice incele. Görmediğin ayrıntıları uydurma. Bilmediğin konularda bunu açıkça belirt.",
+  "voice_reply": true,
+  "announcement": "Asistan ayarları güncellendi."
 }
