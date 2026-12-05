@@ -71,8 +71,8 @@ class AsistanEkrani extends StatefulWidget {
 
 class _AsistanEkraniState extends State<AsistanEkrani> {
   static const String _remoteConfigUrl =
-      'https://githubusercontent.com';
-
+    'https://githubusercontent.com';
+  
   bool _remoteUpdateLoading = false;
 
   final _input = TextEditingController();
