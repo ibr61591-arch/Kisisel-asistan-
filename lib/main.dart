@@ -37,7 +37,7 @@ class _AsistanEkraniState extends State<AsistanEkrani> {
   final FlutterTts _tts = FlutterTts();
 
   final String _ghUser = 'ibr61591-arch';
-  final String _ghRepo = 'kisisel-asistan';
+  final String _ghRepo = 'Kisisel-asistan-';
   final String _ayarDosya = 'uzaktan_ayarlar.json';
 
   String _apiKey = '';
