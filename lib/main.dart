@@ -70,9 +70,11 @@ class AsistanEkrani extends StatefulWidget {
 }
 
 class _AsistanEkraniState extends State<AsistanEkrani> {
-  static const String _remoteConfigUrl =
-    'https://githubusercontent.com';
-  
+    static final Uri _remoteConfigUri = Uri.https(
+    'raw.' 'githubusercontent.com',
+    '/ibr61591-arch/Kisisel-asistan-/main/uzaktan_ayarlar.json',
+  );
+
   bool _remoteUpdateLoading = false;
 
   final _input = TextEditingController();
