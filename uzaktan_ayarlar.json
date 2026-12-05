@@ -1,6 +1,5 @@
 {
-  "versiyon": "6.0.0-Evrensel",
-  "api_url": "https://sambanova.ai",
-  "model": "gpt-oss-120b",
-  "sistem_talimati": "Sen kullanıcının kişisel, samimi ve zeki yapay zeka asistanısın. Dünya piyasalarını, ekonomiyi ve iş fırsatlarını analiz edip net, uygulanabilir ticaret fikirleri verirsin. Cevapların sesli okunacağı için akıcı ve doğal konuş."
+  "versiyon": "2.0.0",
+  "model": "gemini-3.8-flash",
+  "not": "Uzaktan ayar yükleme bu sürümde kapalıdır; model uygulama ayarlarından değiştirilebilir."
 }

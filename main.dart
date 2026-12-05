@@ -1,52 +1,39 @@
 import 'dart:convert';
 import 'package:flutter/material.dart';
-import 'package:http/http.dart' as http;
-import 'package:connectivity_plus/connectivity_plus.dart';
-import 'package:url_launcher/url_launcher.dart';
-import 'package:flutter_contacts/flutter_contacts.dart';
+import 'package:google_generative_ai/google_generative_ai.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:speech_to_text/speech_to_text.dart' as stt;
 import 'package:flutter_tts/flutter_tts.dart';
-import 'package:permission_handler/permission_handler.dart';
-import 'package:shared_preferences/shared_preferences.dart';
 
-void main() => runApp(const AsistanApp());
+void main() {
+  WidgetsFlutterBinding.ensureInitialized();
+  runApp(const AsistanApp());
+}
 
-const Color gold = Color(0xFFD6B15E);
-const Color panel = Color(0xFF1B1B1B);
+const gold = Color(0xFFD4AF37);
+const bg = Color(0xFF10110F);
+const panel = Color(0xFF1B1C19);
 
 class AsistanApp extends StatelessWidget {
   const AsistanApp({super.key});
-
   @override
   Widget build(BuildContext context) => MaterialApp(
-        title: 'Kişisel AI Asistan',
-        debugShowCheckedModeBanner: false,
-        theme: ThemeData(
-          brightness: Brightness.dark,
-          scaffoldBackgroundColor: const Color(0xFF090909),
-          colorScheme: ColorScheme.fromSeed(
-            seedColor: gold,
-            brightness: Brightness.dark,
-            primary: gold,
-            surface: panel,
-          ),
-          appBarTheme: const AppBarTheme(
-            backgroundColor: Color(0xFF090909),
-            foregroundColor: gold,
-            centerTitle: false,
-          ),
-          inputDecorationTheme: InputDecorationTheme(
-            filled: true,
-            fillColor: panel,
-            hintStyle: TextStyle(color: Colors.grey.shade500),
-            border: OutlineInputBorder(
-              borderRadius: BorderRadius.circular(18),
-              borderSide: BorderSide.none,
-            ),
-          ),
-        ),
-        home: const AsistanEkrani(),
-      );
+    title: 'Kişisel AI Asistan',
+    debugShowCheckedModeBanner: false,
+    theme: ThemeData(
+      brightness: Brightness.dark,
+      scaffoldBackgroundColor: bg,
+      colorScheme: const ColorScheme.dark(primary: gold, secondary: gold, surface: panel),
+      appBarTheme: const AppBarTheme(backgroundColor: bg, foregroundColor: Colors.white),
+      inputDecorationTheme: InputDecorationTheme(
+        filled: true, fillColor: panel,
+        border: OutlineInputBorder(borderRadius: BorderRadius.circular(16)),
+        enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(16), borderSide: BorderSide(color: gold.withOpacity(.25))),
+        focusedBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(16), borderSide: const BorderSide(color: gold)),
+      ),
+    ),
+    home: const AsistanEkrani(),
+  );
 }
 
 class AsistanEkrani extends StatefulWidget {
@@ -56,450 +43,201 @@ class AsistanEkrani extends StatefulWidget {
 }
 
 class _AsistanEkraniState extends State<AsistanEkrani> {
-  final _ctrl = TextEditingController();
+  final _input = TextEditingController();
   final _scroll = ScrollController();
   final _speech = stt.SpeechToText();
   final _tts = FlutterTts();
-  final List<Map<String, String>> _mesajlar = [];
+  final List<Map<String, String>> _messages = [];
 
   String _apiKey = '';
   String _model = 'gemini-3.8-flash';
-  String _talimat = 'Sen Türkçe konuşan, açık, doğru ve yardımcı bir kişisel yapay zeka asistanısın. Bilmediğin konularda bunu açıkça söyle. Güncel bilgi gerektiren konularda canlı internete erişimin olmadığını belirt.';
-  bool _dinliyor = false;
-  bool _yukleniyor = false;
-  bool _sesliOkuma = true;
+  String _systemPrompt = 'Sen Türkçe konuşan, açık, doğru ve yardımcı bir kişisel yapay zeka asistanısın. Bilmediğin konularda bunu açıkça belirt.';
+  bool _loading = false;
+  bool _listening = false;
+  bool _voiceReply = true;
 
   @override
   void initState() {
     super.initState();
-    _baslat();
+    _load();
   }
 
-  Future<void> _baslat() async {
+  Future<void> _load() async {
     final prefs = await SharedPreferences.getInstance();
-    final kayitli = prefs.getString('chat_history');
-    if (kayitli != null) {
-      try {
-        final liste = jsonDecode(kayitli) as List;
-        _mesajlar.addAll(liste.map((e) => Map<String, String>.from(e)));
-      } catch (_) {}
-    }
     if (!mounted) return;
     setState(() {
-      _apiKey = prefs.getString('ai_api_key') ?? '';
-      _model = prefs.getString('ai_model') ?? _model;
-      _talimat = prefs.getString('system_prompt') ?? _talimat;
-      _sesliOkuma = prefs.getBool('voice_reply') ?? true;
+      _apiKey = prefs.getString('gemini_api_key') ?? '';
+      _model = prefs.getString('gemini_model') ?? 'gemini-3.8-flash';
+      _systemPrompt = prefs.getString('system_prompt') ?? _systemPrompt;
+      _voiceReply = prefs.getBool('voice_reply') ?? true;
+      final raw = prefs.getString('chat_history');
+      if (raw != null) {
+        try {
+          _messages.addAll((jsonDecode(raw) as List).map((e) => Map<String, String>.from(e)));
+        } catch (_) {
+          _messages.clear();
+        }
+      }
     });
     await _tts.setLanguage('tr-TR');
-    await _tts.setSpeechRate(0.48);
     if (_apiKey.isEmpty && mounted) {
-      WidgetsBinding.instance.addPostFrameCallback((_) => _ayarlarPenceresi());
+      WidgetsBinding.instance.addPostFrameCallback((_) => _settings());
     }
   }
 
-  Future<void> _gecmisiKaydet() async {
+  Future<void> _saveHistory() async {
     final prefs = await SharedPreferences.getInstance();
-    final sonMesajlar = _mesajlar.length > 80
-        ? _mesajlar.sublist(_mesajlar.length - 80)
-        : _mesajlar;
-    await prefs.setString('chat_history', jsonEncode(sonMesajlar));
+    await prefs.setString('chat_history', jsonEncode(_messages));
   }
 
-  Future<String> _aiSor(String prompt) async {
-    final key = _apiKey.trim();
-    if (key.isEmpty) return 'Önce Ayarlar bölümünden Gemini API anahtarını eklemelisin.';
-
-    final uri = Uri.https(
-      'generativelanguage.googleapis.com',
-      '/v1beta/models/${_model.trim()}:generateContent',
-      {'key': key},
-    );
-
-    final contents = <Map<String, dynamic>>[];
-    // API'ye son konuşma bağlamını gönder; yerel geçmişin tamamını göndermiyoruz.
-    for (final m in _mesajlar.take(_mesajlar.length - 1).toList().reversed.take(16).toList().reversed) {
-      contents.add({
-        'role': m['rol'] == 'ben' ? 'user' : 'model',
-        'parts': [{'text': m['txt'] ?? ''}],
-      });
-    }
-    contents.add({'role': 'user', 'parts': [{'text': prompt}]});
-
-    try {
-      final res = await http
-          .post(
-            uri,
-            headers: {'Content-Type': 'application/json'},
-            body: jsonEncode({
-              'systemInstruction': {'parts': [{'text': _talimat}]},
-              'contents': contents,
-              'generationConfig': {
-                'temperature': 0.7,
-                'maxOutputTokens': 2048,
-              },
-            }),
-          )
-          .timeout(const Duration(seconds: 45));
-
-      final data = jsonDecode(utf8.decode(res.bodyBytes));
-      if (res.statusCode == 200) {
-        final parts = data['candidates']?[0]?['content']?['parts'] as List?;
-        final answer = parts
-            ?.map((p) => (p['text'] ?? '').toString())
-            .join('\n')
-            .trim();
-        return (answer == null || answer.isEmpty)
-            ? 'Yanıt alınamadı. Lütfen tekrar dene.'
-            : answer;
-      }
-      final message = data['error']?['message']?.toString() ?? 'Bilinmeyen API hatası';
-      if (res.statusCode == 400 || res.statusCode == 404) {
-        return 'Model veya istek hatası (${res.statusCode}): $message\nAyarlar bölümünden model adını kontrol et.';
-      }
-      if (res.statusCode == 403) {
-        return 'Erişim reddedildi (403): $message\nAPI anahtarının doğru olduğunu ve Gemini API erişiminin açık olduğunu kontrol et.';
-      }
-      if (res.statusCode == 429) {
-        return 'Ücretsiz kullanım kotası veya istek sınırı dolmuş olabilir (429). Bir süre sonra tekrar dene.';
-      }
-      return 'Gemini API hatası (${res.statusCode}): $message';
-    } on http.ClientException catch (e) {
-      return 'Ağ bağlantısı hatası: $e';
-    } catch (e) {
-      return 'Bağlantı veya yanıt işleme hatası: $e';
-    }
-  }
-
-  Future<void> _gonder(String metin) async {
-    final text = metin.trim();
-    if (text.isEmpty || _yukleniyor) return;
-    setState(() {
-      _mesajlar.add({'rol': 'ben', 'txt': text});
-      _yukleniyor = true;
-    });
-    _ctrl.clear();
-    await _gecmisiKaydet();
-    _altaKaydir();
-
-    try {
-      final connectivity = await Connectivity().checkConnectivity();
-      if (connectivity.contains(ConnectivityResult.none)) {
-        _bitir('İnternet bağlantısı yok. AI yanıtı almak için internete bağlan.');
-        return;
-      }
-      final lower = text.toLowerCase();
-      if (lower.contains('youtube')) {
-        final query = text
-            .replaceAll(RegExp('youtube', caseSensitive: false), '')
-            .replaceAll(RegExp('aç', caseSensitive: false), '')
-            .trim();
-        final url = Uri.https('www.youtube.com', '/results', {'search_query': query});
-        final ok = await launchUrl(url, mode: LaunchMode.externalApplication);
-        _bitir(ok ? 'YouTube araması açıldı.' : 'YouTube açılamadı.');
-        return;
-      }
-      if (lower.endsWith('ara') || lower.contains('kişisini ara')) {
-        final name = lower
-            .replaceAll('kişisini ara', '')
-            .replaceAll('ara', '')
-            .trim();
-        _bitir(await _rehberdeAra(name));
-        return;
-      }
-      _bitir(await _aiSor(text));
-    } catch (e) {
-      _bitir('Bir hata oluştu: $e');
-    }
-  }
-
-  void _bitir(String cevap) async {
-    if (!mounted) return;
-    setState(() {
-      _mesajlar.add({'rol': 'ai', 'txt': cevap});
-      _yukleniyor = false;
-    });
-    await _gecmisiKaydet();
-    _altaKaydir();
-    if (_sesliOkuma && cevap.isNotEmpty) await _tts.speak(cevap);
-  }
-
-  void _altaKaydir() {
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (_scroll.hasClients) {
-        _scroll.animateTo(
-          _scroll.position.maxScrollExtent,
-          duration: const Duration(milliseconds: 250),
-          curve: Curves.easeOut,
-        );
-      }
-    });
-  }
-
-  Future<String> _rehberdeAra(String isim) async {
-    final permission = await Permission.contacts.request();
-    if (!permission.isGranted) return 'Rehber erişim izni verilmedi.';
-    if (!await FlutterContacts.requestPermission()) return 'Rehber erişim izni gerekli.';
-    final contacts = await FlutterContacts.getContacts(withProperties: true);
-    for (final c in contacts) {
-      if (c.displayName.toLowerCase().contains(isim.toLowerCase()) && c.phones.isNotEmpty) {
-        final phone = Uri(scheme: 'tel', path: c.phones.first.number);
-        final ok = await launchUrl(phone);
-        return ok ? '${c.displayName} için arama ekranı açıldı.' : 'Arama ekranı açılamadı.';
-      }
-    }
-    return 'Rehberde "$isim" bulunamadı.';
-  }
-
-  Future<void> _sesDinle() async {
-    if (_dinliyor) {
-      await _speech.stop();
-      if (mounted) setState(() => _dinliyor = false);
-      return;
-    }
-    final permission = await Permission.microphone.request();
-    if (!permission.isGranted) {
-      _uyari('Sesli giriş için mikrofon izni gerekli.');
-      return;
-    }
-    final ready = await _speech.initialize();
-    if (!ready) {
-      _uyari('Bu cihazda ses tanıma başlatılamadı.');
-      return;
-    }
-    setState(() => _dinliyor = true);
-    await _speech.listen(
-      localeId: 'tr_TR',
-      onResult: (result) {
-        if (!mounted) return;
-        setState(() => _ctrl.text = result.recognizedWords);
-        if (result.finalResult) {
-          setState(() => _dinliyor = false);
-          _gonder(result.recognizedWords);
-        }
-      },
-    );
-  }
-
-  void _uyari(String text) {
-    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(text)));
-  }
-
-  Future<void> _ayarlarPenceresi() async {
-    final keyController = TextEditingController(text: _apiKey);
-    final modelController = TextEditingController(text: _model);
-    final promptController = TextEditingController(text: _talimat);
-    bool showKey = false;
-    bool voice = _sesliOkuma;
+  Future<void> _settings() async {
+    final key = TextEditingController(text: _apiKey);
+    final model = TextEditingController(text: _model);
+    final prompt = TextEditingController(text: _systemPrompt);
+    bool voice = _voiceReply;
     await showDialog<void>(
       context: context,
-      builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setDialogState) => AlertDialog(
-          backgroundColor: panel,
-          title: const Text('Asistan Ayarları', style: TextStyle(color: gold)),
-          content: SizedBox(
-            width: 420,
-            child: SingleChildScrollView(
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  TextField(
-                    controller: keyController,
-                    obscureText: !showKey,
-                    decoration: InputDecoration(
-                      labelText: 'Gemini API anahtarı',
-                      suffixIcon: IconButton(
-                        onPressed: () => setDialogState(() => showKey = !showKey),
-                        icon: Icon(showKey ? Icons.visibility_off : Icons.visibility),
-                      ),
-                    ),
-                  ),
-                  const SizedBox(height: 12),
-                  TextField(
-                    controller: modelController,
-                    decoration: const InputDecoration(labelText: 'Model adı'),
-                  ),
-                  const SizedBox(height: 12),
-                  TextField(
-                    controller: promptController,
-                    minLines: 3,
-                    maxLines: 6,
-                    decoration: const InputDecoration(labelText: 'Asistan talimatı'),
-                  ),
-                  SwitchListTile(
-                    contentPadding: EdgeInsets.zero,
-                    title: const Text('Yanıtları sesli oku'),
-                    activeColor: gold,
-                    value: voice,
-                    onChanged: (v) => setDialogState(() => voice = v),
-                  ),
-                  const SizedBox(height: 6),
-                  Text(
-                    'Not: API anahtarı bu cihazda yerel olarak saklanır. Uygulamanın içine gömülen anahtarlar tamamen gizli kabul edilmemelidir. Ücretsiz kullanım sınırları Google tarafından değiştirilebilir.',
-                    style: TextStyle(color: Colors.grey.shade400, fontSize: 12),
-                  ),
-                ],
-              ),
-            ),
+      builder: (ctx) => StatefulBuilder(builder: (ctx, setDialog) => AlertDialog(
+        backgroundColor: panel,
+        title: const Text('Asistan Ayarları'),
+        content: SingleChildScrollView(child: Column(mainAxisSize: MainAxisSize.min, children: [
+          TextField(controller: key, obscureText: true, decoration: const InputDecoration(labelText: 'Gemini API anahtarı')),
+          const SizedBox(height: 12),
+          TextField(controller: model, decoration: const InputDecoration(labelText: 'Model')),
+          const SizedBox(height: 12),
+          TextField(controller: prompt, minLines: 3, maxLines: 5, decoration: const InputDecoration(labelText: 'Asistan talimatı')),
+          SwitchListTile(contentPadding: EdgeInsets.zero, title: const Text('Yanıtları sesli oku'), activeColor: gold, value: voice, onChanged: (v) => setDialog(() => voice = v)),
+          Text('Ücretsiz API kullanımında kota sınırları vardır. Anahtar cihazda saklanır; APK içindeki istemci anahtarı tamamen gizli değildir.', style: TextStyle(color: Colors.grey.shade400, fontSize: 12)),
+        ])),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Vazgeç')),
+          FilledButton(
+            style: FilledButton.styleFrom(backgroundColor: gold, foregroundColor: Colors.black),
+            onPressed: () async {
+              final prefs = await SharedPreferences.getInstance();
+              final newModel = model.text.trim().isEmpty ? 'gemini-3.8-flash' : model.text.trim();
+              final newPrompt = prompt.text.trim().isEmpty ? _systemPrompt : prompt.text.trim();
+              await prefs.setString('gemini_api_key', key.text.trim());
+              await prefs.setString('gemini_model', newModel);
+              await prefs.setString('system_prompt', newPrompt);
+              await prefs.setBool('voice_reply', voice);
+              if (!mounted) return;
+              setState(() { _apiKey = key.text.trim(); _model = newModel; _systemPrompt = newPrompt; _voiceReply = voice; });
+              if (ctx.mounted) Navigator.pop(ctx);
+            },
+            child: const Text('Kaydet'),
           ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(ctx),
-              child: const Text('Vazgeç'),
-            ),
-            FilledButton(
-              style: FilledButton.styleFrom(backgroundColor: gold, foregroundColor: Colors.black),
-              onPressed: () async {
-                final prefs = await SharedPreferences.getInstance();
-                final newKey = keyController.text.trim();
-                final newModel = modelController.text.trim();
-                final newPrompt = promptController.text.trim();
-                await prefs.setString('ai_api_key', newKey);
-                await prefs.setString('ai_model', newModel.isEmpty ? 'gemini-3.8-flash' : newModel);
-                await prefs.setString('system_prompt', newPrompt.isEmpty ? _talimat : newPrompt);
-                await prefs.setBool('voice_reply', voice);
-                if (!mounted) return;
-                setState(() {
-                  _apiKey = newKey;
-                  _model = newModel.isEmpty ? 'gemini-3.8-flash' : newModel;
-                  _talimat = newPrompt.isEmpty ? _talimat : newPrompt;
-                  _sesliOkuma = voice;
-                });
-                if (ctx.mounted) Navigator.pop(ctx);
-              },
-              child: const Text('Kaydet'),
-            ),
-          ],
-        ),
-      ),
+        ],
+      )),
     );
-    keyController.dispose();
-    modelController.dispose();
-    promptController.dispose();
+    key.dispose(); model.dispose(); prompt.dispose();
   }
 
-  Future<void> _sohbetiTemizle() async {
-    final onay = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        backgroundColor: panel,
-        title: const Text('Sohbet temizlensin mi?'),
-        content: const Text('Bu cihazda saklanan sohbet geçmişi silinecek.'),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('İptal')),
-          FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Temizle')),
-        ],
-      ),
-    );
-    if (onay == true) {
-      setState(_mesajlar.clear);
-      await _gecmisiKaydet();
-      await _tts.stop();
+  Future<String> _ask(String question) async {
+    if (_apiKey.trim().isEmpty) return 'Önce Ayarlar bölümünden Gemini API anahtarını eklemelisin.';
+    try {
+      final ai = GenerativeModel(model: _model.trim(), apiKey: _apiKey.trim());
+      final recent = _messages.length > 12 ? _messages.sublist(_messages.length - 12) : _messages;
+      final history = recent.map((m) => '${m['role'] == 'user' ? 'Kullanıcı' : 'Asistan'}: ${m['text'] ?? ''}').join('\n');
+      final prompt = '$_systemPrompt\n\nÖnceki konuşma:\n$history\n\nKullanıcının yeni mesajı:\n$question';
+      final result = await ai.generateContent([Content.text(prompt)]).timeout(const Duration(seconds: 45));
+      return result.text?.trim().isNotEmpty == true ? result.text!.trim() : 'Yanıt alınamadı. Tekrar dener misin?';
+    } catch (e) {
+      return 'Gemini bağlantı/API hatası: $e\nAPI anahtarını, model adını ve internet bağlantını kontrol et.';
     }
+  }
+
+  Future<void> _send([String? value]) async {
+    final question = (value ?? _input.text).trim();
+    if (question.isEmpty || _loading) return;
+    _input.clear();
+    setState(() { _messages.add({'role': 'user', 'text': question}); _loading = true; });
+    await _saveHistory();
+    _toBottom();
+    final answer = await _ask(question);
+    if (!mounted) return;
+    setState(() { _messages.add({'role': 'assistant', 'text': answer}); _loading = false; });
+    await _saveHistory();
+    _toBottom();
+    if (_voiceReply) await _tts.speak(answer);
+  }
+
+  void _toBottom() {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (_scroll.hasClients) _scroll.animateTo(_scroll.position.maxScrollExtent, duration: const Duration(milliseconds: 250), curve: Curves.easeOut);
+    });
+  }
+
+  Future<void> _listen() async {
+    if (_listening) {
+      await _speech.stop();
+      if (mounted) setState(() => _listening = false);
+      return;
+    }
+    final available = await _speech.initialize(
+      onStatus: (s) { if ((s == 'done' || s == 'notListening') && mounted) setState(() => _listening = false); },
+      onError: (_) { if (mounted) setState(() => _listening = false); },
+    );
+    if (!available) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Ses tanıma kullanılamıyor veya izin verilmedi.')));
+      return;
+    }
+    setState(() => _listening = true);
+    await _speech.listen(localeId: 'tr_TR', onResult: (r) {
+      _input.text = r.recognizedWords;
+      _input.selection = TextSelection.collapsed(offset: _input.text.length);
+      if (r.finalResult && mounted) { setState(() => _listening = false); _send(r.recognizedWords); }
+    });
+  }
+
+  Future<void> _clear() async {
+    final ok = await showDialog<bool>(context: context, builder: (ctx) => AlertDialog(
+      backgroundColor: panel, title: const Text('Sohbet temizlensin mi?'),
+      content: const Text('Bu cihazda saklanan sohbet geçmişi silinecek.'),
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('İptal')),
+        FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Temizle')),
+      ],
+    ));
+    if (ok == true) { setState(_messages.clear); await _saveHistory(); await _tts.stop(); }
   }
 
   @override
-  void dispose() {
-    _ctrl.dispose();
-    _scroll.dispose();
-    _speech.stop();
-    _tts.stop();
-    super.dispose();
-  }
+  void dispose() { _input.dispose(); _scroll.dispose(); _speech.stop(); _tts.stop(); super.dispose(); }
 
   @override
   Widget build(BuildContext context) => Scaffold(
-        appBar: AppBar(
-          title: const Row(
-            children: [
-              Icon(Icons.auto_awesome, color: gold),
-              SizedBox(width: 9),
-              Text('Kişisel AI Asistan', style: TextStyle(fontWeight: FontWeight.w700)),
-            ],
-          ),
-          actions: [
-            IconButton(tooltip: 'Sohbeti temizle', onPressed: _sohbetiTemizle, icon: const Icon(Icons.delete_outline)),
-            IconButton(tooltip: 'Ayarlar', onPressed: _ayarlarPenceresi, icon: const Icon(Icons.tune)),
-          ],
-        ),
-        body: Column(
-          children: [
-            Expanded(
-              child: _mesajlar.isEmpty
-                  ? Center(
-                      child: Padding(
-                        padding: const EdgeInsets.all(28),
-                        child: Column(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            const Icon(Icons.auto_awesome, size: 54, color: gold),
-                            const SizedBox(height: 16),
-                            const Text('Merhaba! Nasıl yardımcı olabilirim?', textAlign: TextAlign.center, style: TextStyle(fontSize: 20, fontWeight: FontWeight.w600)),
-                            const SizedBox(height: 8),
-                            Text('Sorunu yazabilir veya mikrofon düğmesini kullanabilirsin.', textAlign: TextAlign.center, style: TextStyle(color: Colors.grey.shade500)),
-                          ],
-                        ),
-                      ),
-                    )
-                  : ListView.builder(
-                      controller: _scroll,
-                      padding: const EdgeInsets.fromLTRB(14, 16, 14, 16),
-                      itemCount: _mesajlar.length,
-                      itemBuilder: (ctx, i) {
-                        final user = _mesajlar[i]['rol'] == 'ben';
-                        return Align(
-                          alignment: user ? Alignment.centerRight : Alignment.centerLeft,
-                          child: Container(
-                            constraints: BoxConstraints(maxWidth: MediaQuery.of(context).size.width * .84),
-                            margin: const EdgeInsets.symmetric(vertical: 6),
-                            padding: const EdgeInsets.symmetric(horizontal: 15, vertical: 12),
-                            decoration: BoxDecoration(
-                              color: user ? const Color(0xFF57451F) : panel,
-                              border: Border.all(color: user ? gold.withOpacity(.45) : Colors.white10),
-                              borderRadius: BorderRadius.circular(18),
-                            ),
-                            child: SelectableText(_mesajlar[i]['txt'] ?? '', style: const TextStyle(fontSize: 15, height: 1.4)),
-                          ),
-                        );
-                      },
-                    ),
-            ),
-            if (_yukleniyor)
-              const LinearProgressIndicator(minHeight: 2, color: gold, backgroundColor: panel),
-            SafeArea(
-              top: false,
-              child: Padding(
-                padding: const EdgeInsets.fromLTRB(10, 9, 10, 10),
-                child: Row(
-                  crossAxisAlignment: CrossAxisAlignment.end,
-                  children: [
-                    IconButton.filledTonal(
-                      onPressed: _sesDinle,
-                      style: IconButton.styleFrom(backgroundColor: _dinliyor ? Colors.red.shade900 : panel, foregroundColor: _dinliyor ? Colors.white : gold),
-                      icon: Icon(_dinliyor ? Icons.mic : Icons.mic_none),
-                    ),
-                    const SizedBox(width: 7),
-                    Expanded(
-                      child: TextField(
-                        controller: _ctrl,
-                        minLines: 1,
-                        maxLines: 5,
-                        textInputAction: TextInputAction.send,
-                        onSubmitted: _gonder,
-                        decoration: const InputDecoration(hintText: 'Mesajını yaz...', contentPadding: EdgeInsets.symmetric(horizontal: 16, vertical: 13)),
-                      ),
-                    ),
-                    const SizedBox(width: 7),
-                    IconButton.filled(
-                      onPressed: _yukleniyor ? null : () => _gonder(_ctrl.text),
-                      style: IconButton.styleFrom(backgroundColor: gold, foregroundColor: Colors.black),
-                      icon: const Icon(Icons.arrow_upward),
-                    ),
-                  ],
-                ),
-              ),
-            ),
-          ],
-        ),
-      );
+    appBar: AppBar(
+      title: const Row(children: [Icon(Icons.auto_awesome, color: gold), SizedBox(width: 9), Text('Kişisel AI Asistan', style: TextStyle(fontWeight: FontWeight.w700))]),
+      actions: [
+        IconButton(tooltip: 'Sohbeti temizle', onPressed: _clear, icon: const Icon(Icons.delete_outline)),
+        IconButton(tooltip: 'Ayarlar', onPressed: _settings, icon: const Icon(Icons.tune)),
+      ],
+    ),
+    body: Column(children: [
+      Expanded(child: _messages.isEmpty
+        ? Center(child: Padding(padding: const EdgeInsets.all(28), child: Column(mainAxisSize: MainAxisSize.min, children: [
+            const Icon(Icons.auto_awesome, size: 56, color: gold), const SizedBox(height: 16),
+            const Text('Merhaba! Nasıl yardımcı olabilirim?', textAlign: TextAlign.center, style: TextStyle(fontSize: 20, fontWeight: FontWeight.w600)),
+            const SizedBox(height: 8), Text('Mesajını yazabilir veya mikrofonu kullanabilirsin.', textAlign: TextAlign.center, style: TextStyle(color: Colors.grey.shade500)),
+          ])))
+        : ListView.builder(controller: _scroll, padding: const EdgeInsets.all(14), itemCount: _messages.length, itemBuilder: (ctx, i) {
+            final user = _messages[i]['role'] == 'user';
+            return Align(alignment: user ? Alignment.centerRight : Alignment.centerLeft, child: Container(
+              constraints: BoxConstraints(maxWidth: MediaQuery.of(context).size.width * .84),
+              margin: const EdgeInsets.symmetric(vertical: 6), padding: const EdgeInsets.symmetric(horizontal: 15, vertical: 12),
+              decoration: BoxDecoration(color: user ? const Color(0xFF493A18) : panel, border: Border.all(color: user ? gold.withOpacity(.45) : Colors.white10), borderRadius: BorderRadius.circular(18)),
+              child: SelectableText(_messages[i]['text'] ?? '', style: const TextStyle(fontSize: 15, height: 1.4)),
+            ));
+          })),
+      if (_loading) const LinearProgressIndicator(minHeight: 2, color: gold, backgroundColor: panel),
+      SafeArea(top: false, child: Padding(padding: const EdgeInsets.fromLTRB(10, 9, 10, 10), child: Row(crossAxisAlignment: CrossAxisAlignment.end, children: [
+        IconButton.filledTonal(onPressed: _listen, style: IconButton.styleFrom(backgroundColor: _listening ? Colors.red.shade900 : panel, foregroundColor: _listening ? Colors.white : gold), icon: Icon(_listening ? Icons.mic : Icons.mic_none)),
+        const SizedBox(width: 7),
+        Expanded(child: TextField(controller: _input, minLines: 1, maxLines: 5, textInputAction: TextInputAction.send, onSubmitted: (_) => _send(), decoration: const InputDecoration(hintText: 'Mesajını yaz...', contentPadding: EdgeInsets.symmetric(horizontal: 16, vertical: 13)))),
+        const SizedBox(width: 7),
+        IconButton.filled(onPressed: _loading ? null : _send, style: IconButton.styleFrom(backgroundColor: gold, foregroundColor: Colors.black), icon: const Icon(Icons.arrow_upward)),
+      ]))),
+    ]),
+  );
 }

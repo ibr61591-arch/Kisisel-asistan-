@@ -1,23 +1,31 @@
 workflows:
   android-apk-workflow:
-    name: Kisisel Asistan APK Derleme
-    max_build_duration: 30
+    name: Kisisel AI Asistan - Android APK
+    max_build_duration: 45
     environment:
       flutter: stable
     scripts:
-      - name: Android ve iOS klasorlerini olustur
+      - name: Android proje dosyalarini hazirla
         script: |
-          flutter create . --platforms=android,ios
-      - name: Android izinlerini ve sorgularini ekle
+          flutter create . --platforms=android --org com.kisiselasistan
+      - name: Internet iznini ekle
         script: |
-          python3 -c 'p="android/app/src/main/AndroidManifest.xml"; s=open(p).read(); ins="<uses-permission android:name=\"android.permission.INTERNET\"/><uses-permission android:name=\"android.permission.RECORD_AUDIO\"/><uses-permission android:name=\"android.permission.READ_CONTACTS\"/><uses-permission android:name=\"android.permission.CALL_PHONE\"/><queries><intent><action android:name=\"android.intent.action.DIAL\"/></intent><intent><action android:name=\"android.intent.action.VIEW\"/><data android:scheme=\"https\"/></intent></queries>\n    <application"; open(p,"w").write(s.replace("<application", ins, 1))'
-      - name: iOS izinlerini ekle
-        script: |
-          python3 -c 'import plistlib; p="ios/Runner/Info.plist"; d=plistlib.load(open(p,"rb")); d.update({"NSMicrophoneUsageDescription":"Mikrofon izni","NSSpeechRecognitionUsageDescription":"Ses tanima izni","NSContactsUsageDescription":"Rehber izni"}); plistlib.dump(d,open(p,"wb"))'
+          python3 - <<'PY'
+          from pathlib import Path
+          p = Path("android/app/src/main/AndroidManifest.xml")
+          s = p.read_text()
+          permission = '<uses-permission android:name="android.permission.INTERNET"/>'
+          if permission not in s:
+              s = s.replace("<application", permission + "\\n    <application", 1)
+          p.write_text(s)
+          PY
       - name: Paketleri indir
         script: |
           flutter pub get
-      - name: APK dosyasini olustur
+      - name: Kod analizini calistir
+        script: |
+          flutter analyze
+      - name: Release APK olustur
         script: |
           flutter build apk --release
     artifacts:
