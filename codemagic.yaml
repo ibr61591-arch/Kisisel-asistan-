@@ -16,7 +16,7 @@ workflows:
           s = p.read_text()
           permission = '<uses-permission android:name="android.permission.INTERNET"/>'
           if permission not in s:
-              s = s.replace("<application", permission + "\\n    <application", 1)
+              s s = s.replace("<application", permission + "\n    <application", 1)
           p.write_text(s)
           PY
       - name: Paketleri indir
