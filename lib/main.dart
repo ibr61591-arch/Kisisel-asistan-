@@ -4,6 +4,7 @@ import 'dart:typed_data';
 import 'package:http/http.dart' as http;
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:google_generative_ai/google_generative_ai.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:speech_to_text/speech_to_text.dart' as stt;
@@ -70,7 +71,7 @@ class AsistanEkrani extends StatefulWidget {
 }
 
 class _AsistanEkraniState extends State<AsistanEkrani> {
-    static final Uri _remoteConfigUri = Uri.https(
+  static final Uri _remoteConfigUri = Uri.https(
     'raw.' 'githubusercontent.com',
     '/ibr61591-arch/Kisisel-asistan-/main/uzaktan_ayarlar.json',
   );
@@ -86,7 +87,7 @@ class _AsistanEkraniState extends State<AsistanEkrani> {
   final List<Map<String, String>> _messages = [];
 
   String _apiKey = '';
-  String _model = 'gemini-3.8-flash';
+  String _model = 'gemini-2.5-flash';
 
   String _systemPrompt =
       'Sen Türkçe konuşan, açık, doğru ve yardımcı bir kişisel yapay zeka asistanısın. '
@@ -94,13 +95,54 @@ class _AsistanEkraniState extends State<AsistanEkrani> {
       'Bilmediğin konularda bunu açıkça belirt.';
 
   bool _loading = false;
+  bool _cancelRequested = false;
   bool _listening = false;
+  bool _speaking = false;
   bool _voiceReply = true;
 
   @override
   void initState() {
     super.initState();
+    _initTts();
     _load();
+  }
+
+  void _initTts() {
+    _tts.setStartHandler(() {
+      if (mounted) setState(() => _speaking = true);
+    });
+    _tts.setCompletionHandler(() {
+      if (mounted) setState(() => _speaking = false);
+    });
+    _tts.setCancelHandler(() {
+      if (mounted) setState(() => _speaking = false);
+    });
+    _tts.setErrorHandler((_) {
+      if (mounted) setState(() => _speaking = false);
+    });
+  }
+
+  String _cleanTextForSpeech(String text) {
+    return text
+        .replaceAll(RegExp(r'```[\s\(\S\)]*?```'), ' Kod bloğu. ')
+        .replaceAll(RegExp(r'[*#_`~>]'), '')
+        .replaceAll(RegExp(r'\s+'), ' ')
+        .trim();
+  }
+
+  Future<void> _speakText(String text) async {
+    if (!_voiceReply) return;
+    final clean = _cleanTextForSpeech(text);
+    if (clean.isNotEmpty) {
+      await _tts.speak(clean);
+    }
+  }
+
+  Future<void> _stopSpeaking() async {
+    await _tts.stop();
+    if (mounted) {
+      setState(() => _speaking = false);
+    }
   }
 
   Future<void> _checkRemoteSettings({bool showMessage = true}) async {
@@ -110,7 +152,7 @@ class _AsistanEkraniState extends State<AsistanEkrani> {
 
     try {
       final response = await http.get(
-        Uri.parse(_remoteConfigUrl),
+        _remoteConfigUri,
         headers: {
           'Cache-Control': 'no-cache',
           'Pragma': 'no-cache',
@@ -208,7 +250,7 @@ class _AsistanEkraniState extends State<AsistanEkrani> {
 
     setState(() {
       _apiKey = prefs.getString('gemini_api_key') ?? '';
-      _model = prefs.getString('gemini_model') ?? 'gemini-3.8-flash';
+      _model = prefs.getString('gemini_model') ?? 'gemini-2.5-flash';
       _systemPrompt = prefs.getString('system_prompt') ?? _systemPrompt;
       _voiceReply = prefs.getBool('voice_reply') ?? true;
 
@@ -241,7 +283,11 @@ class _AsistanEkraniState extends State<AsistanEkrani> {
   Future<void> _saveHistory() async {
     final prefs = await SharedPreferences.getInstance();
 
-    final history = _messages.map((message) {
+    final trimmed = _messages.length > 100
+        ? _messages.sublist(_messages.length - 100)
+        : _messages;
+
+    final history = trimmed.map((message) {
       return {
         'role': message['role'] ?? '',
         'text': message['text'] ?? '',
@@ -308,7 +354,7 @@ class _AsistanEkraniState extends State<AsistanEkrani> {
                       ),
                       Text(
                         'API anahtarı cihazda saklanır. '
-                        'İstemci uygulamasında kullanılan anahtar tamamen gizli değildir.',
+                        'Kota dolduğunda otomatik olarak yedek modellere geçilir.',
                         style: TextStyle(
                           color: Colors.grey.shade400,
                           fontSize: 12,
@@ -332,7 +378,7 @@ class _AsistanEkraniState extends State<AsistanEkrani> {
 
                       final newKey = key.text.trim();
                       final newModel = model.text.trim().isEmpty
-                          ? 'gemini-3.8-flash'
+                          ? 'gemini-2.5-flash'
                           : model.text.trim();
                       final newPrompt = prompt.text.trim().isEmpty
                           ? _systemPrompt
@@ -405,55 +451,72 @@ $question
       return 'Önce Ayarlar bölümünden Gemini API anahtarını eklemelisin.';
     }
 
-    try {
-      final ai = GenerativeModel(
-        model: _model.trim(),
-        apiKey: _apiKey.trim(),
-      );
+    final candidates = <String>{
+      _model.trim(),
+      'gemini-2.5-flash',
+      'gemini-2.5-flash-lite',
+      'gemini-2.0-flash',
+    }.toList();
 
-      for (int attempt = 1; attempt <= 3; attempt++) {
-        try {
-          final result = await ai.generateContent(
-            [content],
-          ).timeout(const Duration(seconds: 120));
+    String lastError = '';
 
-          final answer = result.text?.trim();
+    for (final modelName in candidates) {
+      if (_cancelRequested) return 'İstek iptal edildi.';
 
-          if (answer != null && answer.isNotEmpty) {
-            return answer;
+      try {
+        final ai = GenerativeModel(
+          model: modelName,
+          apiKey: _apiKey.trim(),
+        );
+
+        for (int attempt = 1; attempt <= 2; attempt++) {
+          if (_cancelRequested) return 'İstek iptal edildi.';
+
+          try {
+            final result = await ai.generateContent(
+              [content],
+            ).timeout(const Duration(seconds: 90));
+
+            if (_cancelRequested) return 'İstek iptal edildi.';
+
+            final answer = result.text?.trim();
+
+            if (answer != null && answer.isNotEmpty) {
+              return answer;
+            }
+          } on TimeoutException {
+            lastError = 'Zaman aşımı ($modelName)';
+          } catch (e) {
+            final error = e.toString().toLowerCase();
+            lastError = e.toString();
+
+            final isQuotaOrMissing = error.contains('429') ||
+                error.contains('quota') ||
+                error.contains('resource_exhausted') ||
+                error.contains('not found') ||
+                error.contains('404');
+
+            if (isQuotaOrMissing) {
+              break;
+            }
+
+            final isServerBusy = error.contains('503') ||
+                error.contains('500') ||
+                error.contains('unavailable');
+
+            if (!isServerBusy) {
+              return 'Gemini API hatası: $e';
+            }
           }
 
-          return 'Gemini boş yanıt verdi. Tekrar deneyebilirsin.';
-        } on TimeoutException {
-          if (attempt == 3) {
-            return 'Gemini yanıt vermedi. İnternet bağlantını kontrol edip tekrar dene.';
-          }
-        } catch (e) {
-          final error = e.toString().toLowerCase();
-
-          final retryable = error.contains('429') ||
-              error.contains('503') ||
-              error.contains('unavailable') ||
-              error.contains('resource_exhausted') ||
-              error.contains('500') ||
-              error.contains('server error');
-
-          if (!retryable) {
-            return 'Gemini API hatası: $e';
-          }
-
-          if (attempt == 3) {
-            return 'Gemini sunucusu şu anda yoğun. Biraz sonra tekrar dene. ($e)';
-          }
+          await Future.delayed(Duration(seconds: attempt * 2));
         }
-
-        await Future.delayed(Duration(seconds: attempt * 2));
+      } catch (e) {
+        lastError = e.toString();
       }
-
-      return 'Bağlantı kurulamadı. Tekrar dene.';
-    } catch (e) {
-      return 'Gemini bağlantı hatası: $e';
     }
+
+    return 'Tüm modellerin kotası doldu veya yanıt alınamadı. Lütfen daha sonra tekrar dene.\n($lastError)';
   }
 
   Future<String> _ask(String question) {
@@ -482,11 +545,20 @@ Görselde seçilemeyen ayrıntılar hakkında kesin konuşma.
     return _generate(content);
   }
 
+  void _cancelLoading() {
+    if (!_loading) return;
+    setState(() {
+      _cancelRequested = true;
+      _loading = false;
+    });
+  }
+
   Future<void> _send([String? value]) async {
     final question = (value ?? _input.text).trim();
 
     if (question.isEmpty || _loading) return;
 
+    await _stopSpeaking();
     _input.clear();
 
     setState(() {
@@ -495,6 +567,7 @@ Görselde seçilemeyen ayrıntılar hakkında kesin konuşma.
         'text': question,
       });
       _loading = true;
+      _cancelRequested = false;
     });
 
     await _saveHistory();
@@ -504,7 +577,7 @@ Görselde seçilemeyen ayrıntılar hakkında kesin konuşma.
 
     final answer = await _ask(question);
 
-    if (!mounted) return;
+    if (!mounted || _cancelRequested) return;
 
     setState(() {
       _messages.add({
@@ -519,9 +592,7 @@ Görselde seçilemeyen ayrıntılar hakkında kesin konuşma.
     if (!mounted) return;
     _toBottom();
 
-    if (_voiceReply) {
-      await _tts.speak(answer);
-    }
+    await _speakText(answer);
   }
   Future<void> _showImageOptions() async {
     if (_loading) return;
@@ -681,6 +752,8 @@ Görselde seçilemeyen ayrıntılar hakkında kesin konuşma.
   ) async {
     if (_loading) return;
 
+    await _stopSpeaking();
+
     setState(() {
       _messages.add({
         'role': 'user',
@@ -689,6 +762,7 @@ Görselde seçilemeyen ayrıntılar hakkında kesin konuşma.
         'mime': mimeType,
       });
       _loading = true;
+      _cancelRequested = false;
     });
 
     await _saveHistory();
@@ -702,7 +776,7 @@ Görselde seçilemeyen ayrıntılar hakkında kesin konuşma.
       mimeType,
     );
 
-    if (!mounted) return;
+    if (!mounted || _cancelRequested) return;
 
     setState(() {
       _messages.add({
@@ -717,9 +791,7 @@ Görselde seçilemeyen ayrıntılar hakkında kesin konuşma.
     if (!mounted) return;
     _toBottom();
 
-    if (_voiceReply) {
-      await _tts.speak(answer);
-    }
+    await _speakText(answer);
   }
 
   void _toBottom() {
@@ -744,6 +816,8 @@ Görselde seçilemeyen ayrıntılar hakkında kesin konuşma.
 
       return;
     }
+
+    await _stopSpeaking();
 
     final available = await _speech.initialize(
       onStatus: (status) {
@@ -819,7 +893,7 @@ Görselde seçilemeyen ayrıntılar hakkında kesin konuşma.
       setState(() => _messages.clear());
 
       await _saveHistory();
-      await _tts.stop();
+      await _stopSpeaking();
 
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
@@ -842,8 +916,9 @@ Görselde seçilemeyen ayrıntılar hakkında kesin konuşma.
     super.dispose();
   }
 
-  Widget _messageContent(Map<String, String> message) {
+  Widget _messageContent(Map<String, String> message, bool isUser) {
     final image = message['image'];
+    final text = message['text'] ?? '';
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -861,196 +936,57 @@ Görselde seçilemeyen ayrıntılar hakkında kesin konuşma.
           const SizedBox(height: 10),
         ],
         SelectableText(
-          message['text'] ?? '',
+          text,
           style: const TextStyle(
             fontSize: 15,
             height: 1.4,
           ),
         ),
+        if (!isUser && text.isNotEmpty) ...[
+          const SizedBox(height: 6),
+          Align(
+            alignment: Alignment.centerRight,
+            child: InkWell(
+              borderRadius: BorderRadius.circular(8),
+              onTap: () async {
+                await Clipboard.setData(ClipboardData(text: text));
+                if (mounted) {
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    const SnackBar(
+                      content: Text('Yanıt kopyalandı.'),
+                      duration: Duration(seconds: 1),
+                    ),
+                  );
+                }
+              },
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(
+                      Icons.copy,
+                      size: 14,
+                      color: gold.withValues(alpha: 0.8),
+                    ),
+                    const SizedBox(width: 4),
+                    Text(
+                      'Kopyala',
+                      style: TextStyle(
+                        fontSize: 11,
+                        color: gold.withValues(alpha: 0.8),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ],
       ],
     );
   }
 
   @override
-  Widget build(BuildContext context) {
-    return Scaffold(
-      appBar: AppBar(
-        title: const Row(
-          children: [
-            Icon(Icons.auto_awesome, color: gold),
-            SizedBox(width: 9),
-            Text(
-              'Kişisel AI Asistan',
-              style: TextStyle(
-                fontWeight: FontWeight.w700,
-              ),
-            ),
-          ],
-        ),
-        actions: [
-          IconButton(
-            tooltip: 'Uzaktan ayarları güncelle',
-            onPressed:
-                _remoteUpdateLoading ? null : () => _checkRemoteSettings(),
-            icon: _remoteUpdateLoading
-                ? const SizedBox(
-                    width: 20,
-                    height: 20,
-                    child: CircularProgressIndicator(
-                      strokeWidth: 2,
-                      color: gold,
-                    ),
-                  )
-                : const Icon(Icons.cloud_sync, color: gold),
-          ),
-          IconButton(
-            tooltip: 'Sohbeti temizle',
-            onPressed: _clear,
-            icon: const Icon(Icons.delete_outline),
-          ),
-          IconButton(
-            tooltip: 'Ayarlar',
-            onPressed: _settings,
-            icon: const Icon(Icons.tune),
-          ),
-        ],
-      ),
-            body: Column(
-        children: [
-          Expanded(
-            child: _messages.isEmpty
-                ? Center(
-                    child: Padding(
-                      padding: const EdgeInsets.all(28),
-                      child: Column(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          const Icon(
-                            Icons.auto_awesome,
-                            size: 56,
-                            color: gold,
-                          ),
-                          const SizedBox(height: 16),
-                          const Text(
-                            'Merhaba! Nasıl yardımcı olabilirim?',
-                            textAlign: TextAlign.center,
-                            style: TextStyle(
-                              fontSize: 20,
-                              fontWeight: FontWeight.w600,
-                            ),
-                          ),
-                          const SizedBox(height: 8),
-                          Text(
-                            'Mesaj yazabilir, konuşabilir veya fotoğraf gönderebilirsin.',
-                            textAlign: TextAlign.center,
-                            style: TextStyle(
-                              color: Colors.grey.shade500,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  )
-                : ListView.builder(
-                    controller: _scroll,
-                    padding: const EdgeInsets.all(14),
-                    itemCount: _messages.length,
-                    itemBuilder: (ctx, i) {
-                      final user = _messages[i]['role'] == 'user';
 
-                      return Align(
-                        alignment: user
-                            ? Alignment.centerRight
-                            : Alignment.centerLeft,
-                        child: Container(
-                          constraints: BoxConstraints(
-                            maxWidth: MediaQuery.of(context).size.width * .84,
-                          ),
-                          margin: const EdgeInsets.symmetric(vertical: 6),
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 15,
-                            vertical: 12,
-                          ),
-                          decoration: BoxDecoration(
-                            color: user ? const Color(0xFF493A18) : panel,
-                            border: Border.all(
-                              color: user
-                                  ? gold.withValues(alpha: 0.45)
-                                  : Colors.white10,
-                            ),
-                            borderRadius: BorderRadius.circular(18),
-                          ),
-                          child: _messageContent(_messages[i]),
-                        ),
-                      );
-                    },
-                  ),
-          ),
-          if (_loading)
-            const LinearProgressIndicator(
-              minHeight: 2,
-              color: gold,
-              backgroundColor: panel,
-            ),
-          SafeArea(
-            top: false,
-            child: Padding(
-              padding: const EdgeInsets.fromLTRB(8, 9, 8, 10),
-              child: Row(
-                crossAxisAlignment: CrossAxisAlignment.end,
-                children: [
-                  IconButton.filledTonal(
-                    onPressed: _loading ? null : _listen,
-                    style: IconButton.styleFrom(
-                      backgroundColor:
-                          _listening ? Colors.red.shade900 : panel,
-                      foregroundColor: _listening ? Colors.white : gold,
-                    ),
-                    icon: Icon(
-                      _listening ? Icons.mic : Icons.mic_none,
-                    ),
-                  ),
-                  IconButton.filledTonal(
-                    tooltip: 'Fotoğraf ekle',
-                    onPressed: _loading ? null : _showImageOptions,
-                    style: IconButton.styleFrom(
-                      backgroundColor: panel,
-                      foregroundColor: gold,
-                    ),
-                    icon: const Icon(Icons.add_a_photo_outlined),
-                  ),
-                  const SizedBox(width: 4),
-                  Expanded(
-                    child: TextField(
-                      controller: _input,
-                      minLines: 1,
-                      maxLines: 5,
-                      textInputAction: TextInputAction.send,
-                      onSubmitted: (_) => _send(),
-                      decoration: const InputDecoration(
-                        hintText: 'Mesajını yaz...',
-                        contentPadding: EdgeInsets.symmetric(
-                          horizontal: 14,
-                          vertical: 13,
-                        ),
-                      ),
-                    ),
-                  ),
-                  const SizedBox(width: 6),
-                  IconButton.filled(
-                    onPressed: _loading ? null : _send,
-                    style: IconButton.styleFrom(
-                      backgroundColor: gold,
-                      foregroundColor: Colors.black,
-                    ),
-                    icon: const Icon(Icons.arrow_upward),
-                  ),
-                ],
-              ),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
+
