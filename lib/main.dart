@@ -1,5 +1,5 @@
-import 'dart:async';
 import 'dart:convert';
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'dart:async';
 import 'dart:convert';
@@ -137,7 +137,6 @@ class _AsistanEkraniState extends State<AsistanEkrani> {
     key.dispose(); model.dispose(); prompt.dispose();
   }
 
-  
 Future<String> _ask(String question) async {
   if (_apiKey.trim().isEmpty) {
     return 'Önce Ayarlar bölümünden Gemini API anahtarını eklemelisin.';
