@@ -1,3 +1,7 @@
+import 'dart:async';
+import 'dart:convert';
+import 'package:flutter/material.dart';
+import 'dart:async';
 import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:google_generative_ai/google_generative_ai.dart';
@@ -133,19 +137,73 @@ class _AsistanEkraniState extends State<AsistanEkrani> {
     key.dispose(); model.dispose(); prompt.dispose();
   }
 
-  Future<String> _ask(String question) async {
-    if (_apiKey.trim().isEmpty) return 'Önce Ayarlar bölümünden Gemini API anahtarını eklemelisin.';
-    try {
-      final ai = GenerativeModel(model: _model.trim(), apiKey: _apiKey.trim());
-      final recent = _messages.length > 12 ? _messages.sublist(_messages.length - 12) : _messages;
-      final history = recent.map((m) => '${m['role'] == 'user' ? 'Kullanıcı' : 'Asistan'}: ${m['text'] ?? ''}').join('\n');
-      final prompt = '$_systemPrompt\n\nÖnceki konuşma:\n$history\n\nKullanıcının yeni mesajı:\n$question';
-      final result = await ai.generateContent([Content.text(prompt)]).timeout(const Duration(seconds: 45));
-      return result.text?.trim().isNotEmpty == true ? result.text!.trim() : 'Yanıt alınamadı. Tekrar dener misin?';
-    } catch (e) {
-      return 'Gemini bağlantı/API hatası: $e\nAPI anahtarını, model adını ve internet bağlantını kontrol et.';
-    }
+  
+Future<String> _ask(String question) async {
+  if (_apiKey.trim().isEmpty) {
+    return 'Önce Ayarlar bölümünden Gemini API anahtarını eklemelisin.';
   }
+
+  final ai = GenerativeModel(
+    model: _model.trim(),
+    apiKey: _apiKey.trim(),
+  );
+
+  final recent = _messages.length > 12
+      ? _messages.sublist(_messages.length - 12)
+      : _messages;
+
+  final history = recent.map((m) {
+    return '${m['role'] == 'user' ? 'Kullanıcı' : 'Asistan'}: ${m['text'] ?? ''}';
+  }).join('\n');
+
+  final prompt = '''
+$_systemPrompt
+
+Önceki konuşma:
+$history
+
+Kullanıcının yeni mesajı:
+$question
+''';
+
+  for (int attempt = 1; attempt <= 3; attempt++) {
+    try {
+      final result = await ai.generateContent(
+        [Content.text(prompt)],
+      ).timeout(const Duration(seconds: 120));
+
+      final answer = result.text?.trim();
+
+      if (answer != null && answer.isNotEmpty) {
+        return answer;
+      }
+
+      return 'Gemini boş yanıt verdi. Tekrar deneyebilirsin.';
+    } on TimeoutException {
+      if (attempt == 3) {
+        return 'Gemini yanıt vermedi. İnternet bağlantını kontrol edip tekrar dene.';
+      }
+    } catch (e) {
+      final error = e.toString().toLowerCase();
+
+      if (error.contains('429') ||
+          error.contains('503') ||
+          error.contains('unavailable') ||
+          error.contains('resource_exhausted') ||
+          error.contains('500')) {
+        if (attempt == 3) {
+          return 'Gemini sunucusu şu anda yoğun. Biraz sonra tekrar dene. ($e)';
+        }
+      } else {
+        return 'Gemini API hatası: $e';
+      }
+    }
+
+    await Future.delayed(Duration(seconds: attempt * 2));
+  }
+
+  return 'Bağlantı kurulamadı. Tekrar dene.';
+}
 
   Future<void> _send([String? value]) async {
     final question = (value ?? _input.text).trim();
