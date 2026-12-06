@@ -1526,6 +1526,17 @@ class _AsistanEkraniState extends State<AsistanEkrani> {
                     ),
                     icon: Icon(
                       _loading ? Icons.stop : Icons.arrow_upward,
+                   ```dart
+// Akıllı Not Alma Fonksiyonu
+void _handleCommand(String text) {
+  if (text.startsWith('/not ')) {
+    String note = text.substring(5).trim();
+    if (note.isNotEmpty) {
+      setState(() {
+        _messages.add({
+          'role': 'assistant',
+          'content': '📝 Not başarıyla kaydedildi:\n"$note",
+          
                     ),
                   ),
                 ],
