@@ -596,7 +596,6 @@ class _AsistanEkraniState extends State<AsistanEkrani> {
       final ai = GenerativeModel(
         model: _model.trim(),
         apiKey: _apiKey.trim(),
-        tools: [Tool.googleSearch()],
       );
 
       final codingPrompt =
@@ -724,7 +723,6 @@ class _AsistanEkraniState extends State<AsistanEkrani> {
           final ai = GenerativeModel(
             model: modelName,
             apiKey: _apiKey.trim(),
-            tools: useSearch ? [Tool.googleSearch()] : null,
           );
 
           final buffer = StringBuffer();
