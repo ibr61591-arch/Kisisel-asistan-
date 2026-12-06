@@ -1,3 +1,4 @@
+```dart
 import 'dart:async';
 import 'dart:convert';
 import 'package:http/http.dart' as http;
@@ -9,6 +10,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:speech_to_text/speech_to_text.dart' as stt;
 import 'package:flutter_tts/flutter_tts.dart';
 import 'package:image_picker/image_picker.dart';
+import 'package:flutter_animate/flutter_animate.dart';
 
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
@@ -1419,15 +1421,29 @@ class _AsistanEkraniState extends State<AsistanEkrani> {
                     itemCount: _messages.length,
                     itemBuilder: (ctx, i) {
                       final user = _messages[i]['role'] == 'user';
-
-                      return Align(
-                        alignment: user
-                            ? Alignment.centerRight
-                            : Alignment.centerLeft,
-                        child: Container(
-                          constraints: BoxConstraints(
-                            maxWidth: MediaQuery.of(context).size.width * .84,
-                          ),
+                    
+                          ```dart
+                    return Align(
+                    alignment: user ? Alignment.centerRight : Alignment.centerLeft,
+                    child: Container(
+                    constraints: BoxConstraints(
+                    maxWidth: MediaQuery.of(context).size.width * .84,
+                   ),
+                       margin: const EdgeInsets.symmetric(vertical: 6),
+                         padding: const EdgeInsets.symmetric(
+                         horizontal: 15,
+                         vertical: 12,
+                    ),
+                   decoration: BoxDecoration(
+                   color: user ? const Color(0xFF493A18) : panel,
+                   border: Border.all(
+                  color: user ? gold.withValues(alpha: 0.45) : Colors.white10,
+               ),
+                  borderRadius: BorderRadius.circular(18),
+             ),
+                    child: _messageContent(_messages[i], user, i),
+                  ),
+             ).animate().fadeIn(duration: 300.ms).slideY(begin: 0.1, end: 0);
                           margin: const EdgeInsets.symmetric(vertical: 6),
                           padding: const EdgeInsets.symmetric(
                             horizontal: 15,
