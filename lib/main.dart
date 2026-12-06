@@ -86,7 +86,7 @@ class _AsistanEkraniState extends State<AsistanEkrani> {
   final List<Map<String, String>> _messages = [];
 
   String _apiKey = '';
-  String _model = 'gemini-2.5-flash';
+  String _model = 'gemini-2.5-flash-lite';
 
   String _systemPrompt =
       'Sen Türkçe konuşan, açık, doğru ve yardımcı bir kişisel yapay zeka asistanısın. '
@@ -249,7 +249,7 @@ class _AsistanEkraniState extends State<AsistanEkrani> {
 
     setState(() {
       _apiKey = prefs.getString('gemini_api_key') ?? '';
-      _model = prefs.getString('gemini_model') ?? 'gemini-2.5-flash';
+      _model = prefs.getString('gemini_model') ?? 'gemini-2.5-flash-lite';
       _systemPrompt = prefs.getString('system_prompt') ?? _systemPrompt;
       _voiceReply = prefs.getBool('voice_reply') ?? true;
 
@@ -279,7 +279,7 @@ class _AsistanEkraniState extends State<AsistanEkrani> {
       });
     }
   }
-  Future<void> _saveHistory() async {
+    Future<void> _saveHistory() async {
     final prefs = await SharedPreferences.getInstance();
 
     final trimmed = _messages.length > 100
@@ -377,7 +377,7 @@ class _AsistanEkraniState extends State<AsistanEkrani> {
 
                       final newKey = key.text.trim();
                       final newModel = model.text.trim().isEmpty
-                          ? 'gemini-2.5-flash'
+                          ? 'gemini-2.5-flash-lite'
                           : model.text.trim();
                       final newPrompt = prompt.text.trim().isEmpty
                           ? _systemPrompt
@@ -416,13 +416,18 @@ class _AsistanEkraniState extends State<AsistanEkrani> {
     }
   }
 
+  // Son 6 mesajı bağlam olarak alır (hız ve kota tasarrufu sağlar)
   List<Map<String, String>> _recentHistory() {
-    final previous = _messages.length > 1
-        ? _messages.sublist(0, _messages.length - 1)
+    final validMessages = _messages
+        .where((m) => (m['text'] ?? '').trim().isNotEmpty)
+        .toList();
+
+    final previous = validMessages.length > 1
+        ? validMessages.sublist(0, validMessages.length - 1)
         : <Map<String, String>>[];
 
-    final recent = previous.length > 12
-        ? previous.sublist(previous.length - 12)
+    final recent = previous.length > 6
+        ? previous.sublist(previous.length - 6)
         : previous;
 
     return recent;
@@ -445,15 +450,18 @@ $question
 ''';
   }
 
-  Future<String> _generate(Content content) async {
+  Future<String> _generateStream(
+    Content content,
+    void Function(String partialText) onChunk,
+  ) async {
     if (_apiKey.trim().isEmpty) {
       return 'Önce Ayarlar bölümünden Gemini API anahtarını eklemelisin.';
     }
 
     final candidates = <String>{
       _model.trim(),
-      'gemini-2.5-flash',
       'gemini-2.5-flash-lite',
+      'gemini-2.5-flash',
       'gemini-2.0-flash',
     }.toList();
 
@@ -468,80 +476,46 @@ $question
           apiKey: _apiKey.trim(),
         );
 
-        for (int attempt = 1; attempt <= 2; attempt++) {
-          if (_cancelRequested) return 'İstek iptal edildi.';
+        final buffer = StringBuffer();
+        final stream = ai
+            .generateContentStream([content])
+            .timeout(const Duration(seconds: 90));
 
-          try {
-            final result = await ai.generateContent(
-              [content],
-            ).timeout(const Duration(seconds: 90));
-
-            if (_cancelRequested) return 'İstek iptal edildi.';
-
-            final answer = result.text?.trim();
-
-            if (answer != null && answer.isNotEmpty) {
-              return answer;
-            }
-          } on TimeoutException {
-            lastError = 'Zaman aşımı ($modelName)';
-          } catch (e) {
-            final error = e.toString().toLowerCase();
-            lastError = e.toString();
-
-            final isQuotaOrMissing = error.contains('429') ||
-                error.contains('quota') ||
-                error.contains('resource_exhausted') ||
-                error.contains('not found') ||
-                error.contains('404');
-
-            if (isQuotaOrMissing) {
-              break;
-            }
-
-            final isServerBusy = error.contains('503') ||
-                error.contains('500') ||
-                error.contains('unavailable');
-
-            if (!isServerBusy) {
-              return 'Gemini API hatası: $e';
-            }
+        await for (final chunk in stream) {
+          if (_cancelRequested) {
+            return buffer.isNotEmpty ? buffer.toString() : 'İstek iptal edildi.';
           }
 
-          await Future.delayed(Duration(seconds: attempt * 2));
+          final part = chunk.text;
+          if (part != null && part.isNotEmpty) {
+            buffer.write(part);
+            onChunk(buffer.toString());
+          }
+        }
+
+        final answer = buffer.toString().trim();
+        if (answer.isNotEmpty) {
+          return answer;
         }
       } catch (e) {
+        final error = e.toString().toLowerCase();
         lastError = e.toString();
+
+        final isQuotaOrMissing = error.contains('429') ||
+            error.contains('quota') ||
+            error.contains('resource_exhausted') ||
+            error.contains('not found') ||
+            error.contains('404');
+
+        if (isQuotaOrMissing) {
+          continue;
+        }
+
+        return 'Gemini API hatası: $e';
       }
     }
 
     return 'Tüm modellerin kotası doldu veya yanıt alınamadı. Lütfen daha sonra tekrar dene.\n($lastError)';
-  }
-
-  Future<String> _ask(String question) {
-    final prompt = _makePrompt(question);
-    return _generate(Content.text(prompt));
-  }
-
-  Future<String> _askImage(
-    String question,
-    Uint8List imageBytes,
-    String mimeType,
-  ) {
-    final prompt = '''
-${_makePrompt(question)}
-
-Kullanıcı ayrıca bir fotoğraf gönderdi.
-Fotoğrafı incele ve sorusuna fotoğrafa dayanarak cevap ver.
-Görselde seçilemeyen ayrıntılar hakkında kesin konuşma.
-''';
-
-    final content = Content.multi([
-      TextPart(prompt),
-      DataPart(mimeType, imageBytes),
-    ]);
-
-    return _generate(content);
   }
 
   void _cancelLoading() {
@@ -565,33 +539,42 @@ Görselde seçilemeyen ayrıntılar hakkında kesin konuşma.
         'role': 'user',
         'text': question,
       });
+      _messages.add({
+        'role': 'assistant',
+        'text': '...',
+      });
       _loading = true;
       _cancelRequested = false;
     });
 
-    await _saveHistory();
-
-    if (!mounted) return;
+    final assistantIndex = _messages.length - 1;
     _toBottom();
 
-    final answer = await _ask(question);
+    final prompt = _makePrompt(question);
+    final answer = await _generateStream(
+      Content.text(prompt),
+      (partial) {
+        if (!mounted || _cancelRequested) return;
+        setState(() {
+          _messages[assistantIndex]['text'] = partial;
+        });
+        _toBottom();
+      },
+    );
 
-    if (!mounted || _cancelRequested) return;
+    if (!mounted) return;
 
     setState(() {
-      _messages.add({
-        'role': 'assistant',
-        'text': answer,
-      });
+      _messages[assistantIndex]['text'] = answer;
       _loading = false;
     });
 
     await _saveHistory();
-
-    if (!mounted) return;
     _toBottom();
 
-    await _speakText(answer);
+    if (!_cancelRequested) {
+      await _speakText(answer);
+    }
   }
   Future<void> _showImageOptions() async {
     if (_loading) return;
@@ -760,37 +743,54 @@ Görselde seçilemeyen ayrıntılar hakkında kesin konuşma.
         'image': base64Encode(bytes),
         'mime': mimeType,
       });
+      _messages.add({
+        'role': 'assistant',
+        'text': '...',
+      });
       _loading = true;
       _cancelRequested = false;
     });
 
-    await _saveHistory();
-
-    if (!mounted) return;
+    final assistantIndex = _messages.length - 1;
     _toBottom();
 
-    final answer = await _askImage(
-      question,
-      bytes,
-      mimeType,
+    final prompt = '''
+${_makePrompt(question)}
+
+Kullanıcı ayrıca bir fotoğraf gönderdi.
+Fotoğrafı incele ve sorusuna fotoğrafa dayanarak cevap ver.
+Görselde seçilemeyen ayrıntılar hakkında kesin konuşma.
+''';
+
+    final content = Content.multi([
+      TextPart(prompt),
+      DataPart(mimeType, bytes),
+    ]);
+
+    final answer = await _generateStream(
+      content,
+      (partial) {
+        if (!mounted || _cancelRequested) return;
+        setState(() {
+          _messages[assistantIndex]['text'] = partial;
+        });
+        _toBottom();
+      },
     );
 
-    if (!mounted || _cancelRequested) return;
+    if (!mounted) return;
 
     setState(() {
-      _messages.add({
-        'role': 'assistant',
-        'text': answer,
-      });
+      _messages[assistantIndex]['text'] = answer;
       _loading = false;
     });
 
     await _saveHistory();
-
-    if (!mounted) return;
     _toBottom();
 
-    await _speakText(answer);
+    if (!_cancelRequested) {
+      await _speakText(answer);
+    }
   }
 
   void _toBottom() {
@@ -799,7 +799,7 @@ Görselde seçilemeyen ayrıntılar hakkında kesin konuşma.
 
       _scroll.animateTo(
         _scroll.position.maxScrollExtent,
-        duration: const Duration(milliseconds: 250),
+        duration: const Duration(milliseconds: 150),
         curve: Curves.easeOut,
       );
     });
@@ -915,7 +915,7 @@ Görselde seçilemeyen ayrıntılar hakkında kesin konuşma.
     super.dispose();
   }
 
-  Widget _messageContent(Map<String, String> message, bool isUser) {
+    Widget _messageContent(Map<String, String> message, bool isUser) {
     final image = message['image'];
     final text = message['text'] ?? '';
 
@@ -941,7 +941,7 @@ Görselde seçilemeyen ayrıntılar hakkında kesin konuşma.
             height: 1.4,
           ),
         ),
-        if (!isUser && text.isNotEmpty) ...[
+        if (!isUser && text.isNotEmpty && text != '...') ...[
           const SizedBox(height: 6),
           Align(
             alignment: Alignment.centerRight,
@@ -986,7 +986,7 @@ Görselde seçilemeyen ayrıntılar hakkında kesin konuşma.
     );
   }
 
-    @override
+  @override
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(
@@ -1178,6 +1178,3 @@ Görselde seçilemeyen ayrıntılar hakkında kesin konuşma.
     );
   }
 }
-
-
-
