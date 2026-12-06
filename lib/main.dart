@@ -70,12 +70,17 @@ class AsistanEkrani extends StatefulWidget {
 }
 
 class _AsistanEkraniState extends State<AsistanEkrani> {
+  static const String _repoOwner = 'ibr61591-arch';
+  static const String _repoName = 'Kisisel-asistan-';
+  static const String _codeFilePath = 'lib/main.dart';
+
   static final Uri _remoteConfigUri = Uri.https(
     'raw.' 'githubusercontent.com',
-    '/ibr61591-arch/Kisisel-asistan-/main/uzaktan_ayarlar.json',
+    '/$_repoOwner/$_repoName/main/uzaktan_ayarlar.json',
   );
 
   bool _remoteUpdateLoading = false;
+  bool _selfCoding = false;
 
   final _input = TextEditingController();
   final _scroll = ScrollController();
@@ -86,6 +91,7 @@ class _AsistanEkraniState extends State<AsistanEkrani> {
   final List<Map<String, String>> _messages = [];
 
   String _apiKey = '';
+  String _githubToken = '';
   String _model = 'gemini-2.5-flash';
   double _speechRate = 0.52;
 
@@ -189,7 +195,6 @@ class _AsistanEkraniState extends State<AsistanEkrani> {
       final newVoice = data['voice_reply'];
       final newRate = data['speech_rate'];
       final newQuick = data['quick_prompts'];
-      final configVersion = data['config_version'];
 
       final prefs = await SharedPreferences.getInstance();
 
@@ -213,9 +218,6 @@ class _AsistanEkraniState extends State<AsistanEkrani> {
         if (list.isNotEmpty) {
           await prefs.setStringList('quick_prompts', list);
         }
-      }
-      if (configVersion is String) {
-        await prefs.setString('remote_config_version', configVersion);
       }
 
       if (!mounted) return;
@@ -275,6 +277,7 @@ class _AsistanEkraniState extends State<AsistanEkrani> {
 
     setState(() {
       _apiKey = prefs.getString('gemini_api_key') ?? '';
+      _githubToken = prefs.getString('github_token') ?? '';
       _model = prefs.getString('gemini_model') ?? 'gemini-2.5-flash';
       _systemPrompt = prefs.getString('system_prompt') ?? _systemPrompt;
       _voiceReply = prefs.getBool('voice_reply') ?? true;
@@ -325,9 +328,9 @@ class _AsistanEkraniState extends State<AsistanEkrani> {
 
     await prefs.setString('chat_history', jsonEncode(history));
   }
-
   Future<void> _settings() async {
     final key = TextEditingController(text: _apiKey);
+    final ghToken = TextEditingController(text: _githubToken);
     final model = TextEditingController(text: _model);
     final prompt = TextEditingController(text: _systemPrompt);
 
@@ -353,6 +356,14 @@ class _AsistanEkraniState extends State<AsistanEkrani> {
                         obscureText: true,
                         decoration: const InputDecoration(
                           labelText: 'Gemini API anahtarı',
+                        ),
+                      ),
+                      const SizedBox(height: 12),
+                      TextField(
+                        controller: ghToken,
+                        obscureText: true,
+                        decoration: const InputDecoration(
+                          labelText: 'GitHub Token (Kendini Geliştirme)',
                         ),
                       ),
                       const SizedBox(height: 12),
@@ -399,13 +410,6 @@ class _AsistanEkraniState extends State<AsistanEkrani> {
                           },
                         ),
                       ],
-                      Text(
-                        'Canlı Google Arama aktif. Kota veya yoğunlukta yedek modellere geçilir.',
-                        style: TextStyle(
-                          color: Colors.grey.shade400,
-                          fontSize: 12,
-                        ),
-                      ),
                     ],
                   ),
                 ),
@@ -423,6 +427,7 @@ class _AsistanEkraniState extends State<AsistanEkrani> {
                       final prefs = await SharedPreferences.getInstance();
 
                       final newKey = key.text.trim();
+                      final newGh = ghToken.text.trim();
                       final newModel = model.text.trim().isEmpty
                           ? 'gemini-2.5-flash'
                           : model.text.trim();
@@ -431,6 +436,7 @@ class _AsistanEkraniState extends State<AsistanEkrani> {
                           : prompt.text.trim();
 
                       await prefs.setString('gemini_api_key', newKey);
+                      await prefs.setString('github_token', newGh);
                       await prefs.setString('gemini_model', newModel);
                       await prefs.setString('system_prompt', newPrompt);
                       await prefs.setBool('voice_reply', voice);
@@ -440,6 +446,7 @@ class _AsistanEkraniState extends State<AsistanEkrani> {
 
                       setState(() {
                         _apiKey = newKey;
+                        _githubToken = newGh;
                         _model = newModel;
                         _systemPrompt = newPrompt;
                         _voiceReply = voice;
@@ -460,8 +467,211 @@ class _AsistanEkraniState extends State<AsistanEkrani> {
       );
     } finally {
       key.dispose();
+      ghToken.dispose();
       model.dispose();
       prompt.dispose();
+    }
+  }
+  Future<void> _showSelfImproveDialog() async {
+    if (_loading || _selfCoding) return;
+
+    if (_githubToken.trim().isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Önce Ayarlar bölümünden GitHub Token eklemelisin.'),
+        ),
+      );
+      _settings();
+      return;
+    }
+
+    final featureController = TextEditingController();
+
+    final request = await showDialog<String>(
+      context: context,
+      builder: (ctx) {
+        return AlertDialog(
+          backgroundColor: panel,
+          title: const Row(
+            children: [
+              Icon(Icons.auto_fix_high, color: gold),
+              SizedBox(width: 8),
+              Text('Kendini Geliştir'),
+            ],
+          ),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Text(
+                'Uygulamaya hangi yeni özelliği eklemek istiyorsun? Asistan mevcut kodunu okuyup güncelleyecek ve doğrudan GitHub depona yazacak.',
+                style: TextStyle(fontSize: 13),
+              ),
+              const SizedBox(height: 12),
+              TextField(
+                controller: featureController,
+                autofocus: true,
+                maxLines: 4,
+                decoration: const InputDecoration(
+                  hintText:
+                      'Örn: Üst bara tüm sohbeti tek tıkla kopyalama butonu ekle...',
+                ),
+              ),
+            ],
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx),
+              child: const Text('İptal'),
+            ),
+            FilledButton(
+              style: FilledButton.styleFrom(
+                backgroundColor: gold,
+                foregroundColor: Colors.black,
+              ),
+              onPressed: () {
+                Navigator.pop(ctx, featureController.text);
+              },
+              child: const Text('Kodu Yaz & Gönder'),
+            ),
+          ],
+        );
+      },
+    );
+
+    featureController.dispose();
+
+    if (request == null || request.trim().isEmpty || !mounted) return;
+    await _runSelfImprove(request.trim());
+  }
+
+  Future<void> _runSelfImprove(String featureRequest) async {
+    setState(() {
+      _selfCoding = true;
+      _messages.add({
+        'role': 'user',
+        'text': '[Kendini Geliştir]: $featureRequest',
+      });
+      _messages.add({
+        'role': 'assistant',
+        'text': '1/3: GitHub deposundan mevcut kod okunuyor...',
+      });
+    });
+
+    final msgIndex = _messages.length - 1;
+    _toBottom();
+
+    try {
+      final apiUri = Uri.https(
+        'https://github.com',
+        '/repos/$_repoOwner/$_repoName/contents/$_codeFilePath',
+      );
+
+      final headers = {
+        'Authorization': 'Bearer ${_githubToken.trim()}',
+        'Accept': 'application/vnd.github+json',
+        'X-GitHub-Api-Version': '2022-11-28',
+      };
+
+      final getRes = await http
+          .get(apiUri, headers: headers)
+          .timeout(const Duration(seconds: 20));
+
+      if (getRes.statusCode != 200) {
+        throw Exception('GitHub dosya okuma hatası: ${getRes.statusCode}');
+      }
+
+      final fileJson = jsonDecode(getRes.body) as Map<String, dynamic>;
+      final sha = fileJson['sha'] as String;
+      final rawContent = (fileJson['content'] as String).replaceAll('\n', '');
+      final currentCode = utf8.decode(base64Decode(rawContent));
+
+      if (!mounted) return;
+      setState(() {
+        _messages[msgIndex]['text'] =
+            '2/3: Google araştırılıyor ve yeni kod yazılıyor (30-60 sn sürebilir)...';
+      });
+      _toBottom();
+
+      final ai = GenerativeModel(
+        model: _model.trim(),
+        apiKey: _apiKey.trim(),
+        tools: [Tool.googleSearch()],
+      );
+
+      final codingPrompt =
+          'Sen kıdemli bir Flutter geliştiricisisin. Aşağıda lib/main.dart dosyasının tam kodu var.\n'
+          'Kullanıcının yeni özellik isteği: "$featureRequest"\n'
+          'Kurallar:\n'
+          '1. Mevcut hiçbir özelliği bozmadan ve silmeden yeni özelliği koda entegre et.\n'
+          '2. Ekstra pubspec.yaml paketi gerektirmeyen yerleşik Flutter kodları kullan.\n'
+          '3. SADECE ve SADECE lib/main.dart dosyasının yeni tam Dart kodunu döndür. Açıklama veya markdown bloğu ekleme.\n\n'
+          'MEVCUT KOD:\n$currentCode';
+
+      final response = await ai
+          .generateContent([Content.text(codingPrompt)])
+          .timeout(const Duration(seconds: 120));
+
+      var newCode = (response.text ?? '').trim();
+      final lines = newCode.split('\n');
+      if (lines.isNotEmpty && lines.first.trim().startsWith('```')) {
+        lines.removeAt(0);
+      }
+      if (lines.isNotEmpty && lines.last.trim().startsWith('```')) {
+        lines.removeLast();
+      }
+      newCode = lines.join('\n').trim();
+
+      if (newCode.length < 1500 ||
+          !newCode.contains('void main()') ||
+          !newCode.endsWith('}')) {
+        throw Exception(
+          'Üretilen kod eksik kaldı, deponun bozulmaması için iptal edildi.',
+        );
+      }
+
+      if (!mounted) return;
+      setState(() {
+        _messages[msgIndex]['text'] =
+            '3/3: Yeni kod GitHub deposuna kaydediliyor...';
+      });
+      _toBottom();
+
+      final putBody = jsonEncode({
+        'message': 'AI Self-Update: $featureRequest',
+        'content': base64Encode(utf8.encode(newCode)),
+        'sha': sha,
+      });
+
+      final putRes = await http
+          .put(apiUri, headers: headers, body: putBody)
+          .timeout(const Duration(seconds: 25));
+
+      if (putRes.statusCode != 200 && putRes.statusCode != 201) {
+        throw Exception('GitHub yazma hatası: ${putRes.statusCode}');
+      }
+
+      const successMsg =
+          'İşlem Tamam! Yeni özellik kodlandı ve GitHub depona (lib/main.dart) başarıyla yazıldı.\n\nŞimdi Codemagic üzerinden yeni APK derlemesini başlatıp kurabilirsin!';
+
+      if (!mounted) return;
+      setState(() {
+        _messages[msgIndex]['text'] = successMsg;
+        _selfCoding = false;
+      });
+
+      await _saveHistory();
+      _toBottom();
+      await _speakText(
+        'Yeni özellik kodlandı ve GitHub depona yazıldı. APK derleyip kurabilirsin.',
+      );
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _messages[msgIndex]['text'] = 'Kendini geliştirme başarısız oldu: $e';
+        _selfCoding = false;
+      });
+      await _saveHistory();
     }
   }
   List<Map<String, String>> _recentHistory() {
@@ -484,15 +694,7 @@ class _AsistanEkraniState extends State<AsistanEkrani> {
       return '$role: ${m['text'] ?? ''}';
     }).join('\n');
 
-    return '''
-$_systemPrompt
-
-Önceki konuşma:
-$history
-
-Kullanıcının yeni mesajı:
-$question
-''';
+    return '$_systemPrompt\n\nÖnceki konuşma:\n$history\n\nKullanıcının yeni mesajı:\n$question';
   }
 
   Future<String> _generateStream(
@@ -593,7 +795,7 @@ $question
   Future<void> _send([String? value]) async {
     final question = (value ?? _input.text).trim();
 
-    if (question.isEmpty || _loading) return;
+    if (question.isEmpty || _loading || _selfCoding) return;
 
     await _stopSpeaking();
     _input.clear();
@@ -642,7 +844,7 @@ $question
   }
 
   Future<void> _showImageOptions() async {
-    if (_loading) return;
+    if (_loading || _selfCoding) return;
 
     await showModalBottomSheet<void>(
       context: context,
@@ -704,7 +906,7 @@ $question
   }
 
   Future<void> _pickImage(ImageSource source) async {
-    if (_loading) return;
+    if (_loading || _selfCoding) return;
 
     try {
       final XFile? picked = await _picker.pickImage(
@@ -796,7 +998,7 @@ $question
     String mimeType,
     String question,
   ) async {
-    if (_loading) return;
+    if (_loading || _selfCoding) return;
 
     await _stopSpeaking();
 
@@ -818,13 +1020,10 @@ $question
     final assistantIndex = _messages.length - 1;
     _toBottom();
 
-    final prompt = '''
-${_makePrompt(question)}
-
-Kullanıcı ayrıca bir fotoğraf gönderdi.
-Fotoğrafı incele ve sorusuna fotoğrafa dayanarak cevap ver.
-Görselde seçilemeyen ayrıntılar hakkında kesin konuşma.
-''';
+    final prompt =
+        '${_makePrompt(question)}\n\nKullanıcı ayrıca bir fotoğraf gönderdi. '
+        'Fotoğrafı incele ve sorusuna fotoğrafa dayanarak cevap ver. '
+        'Görselde seçilemeyen ayrıntılar hakkında kesin konuşma.';
 
     final content = Content.multi([
       TextPart(prompt),
@@ -981,6 +1180,7 @@ Görselde seçilemeyen ayrıntılar hakkında kesin konuşma.
 
     final canRetry = !isUser &&
         !_loading &&
+        !_selfCoding &&
         index > 0 &&
         _messages[index - 1]['role'] == 'user' &&
         (_messages[index - 1]['image'] ?? '').isEmpty;
@@ -1117,6 +1317,20 @@ Görselde seçilemeyen ayrıntılar hakkında kesin konuşma.
               icon: const Icon(Icons.volume_off, color: Colors.redAccent),
             ),
           IconButton(
+            tooltip: 'Kendini Geliştir (Kod Yaz)',
+            onPressed: (_loading || _selfCoding) ? null : _showSelfImproveDialog,
+            icon: _selfCoding
+                ? const SizedBox(
+                    width: 20,
+                    height: 20,
+                    child: CircularProgressIndicator(
+                      strokeWidth: 2,
+                      color: gold,
+                    ),
+                  )
+                : const Icon(Icons.auto_fix_high, color: gold),
+          ),
+          IconButton(
             tooltip: 'Uzaktan ayarları güncelle',
             onPressed:
                 _remoteUpdateLoading ? null : () => _checkRemoteSettings(),
@@ -1169,7 +1383,7 @@ Görselde seçilemeyen ayrıntılar hakkında kesin konuşma.
                           ),
                           const SizedBox(height: 8),
                           Text(
-                            'Mesaj yazabilir, konuşabilir, fotoğraf gönderebilir veya hazır soruları seçebilirsin.',
+                            'Mesaj yazabilir, konuşabilir, fotoğraf gönderebilir veya sağ üstteki sihirli değnekle bana yeni özellik ekleyebilirsin.',
                             textAlign: TextAlign.center,
                             style: TextStyle(
                               color: Colors.grey.shade500,
@@ -1233,7 +1447,7 @@ Görselde seçilemeyen ayrıntılar hakkında kesin konuşma.
                     },
                   ),
           ),
-          if (_loading)
+          if (_loading || _selfCoding)
             const LinearProgressIndicator(
               minHeight: 2,
               color: gold,
@@ -1247,7 +1461,7 @@ Görselde seçilemeyen ayrıntılar hakkında kesin konuşma.
                 crossAxisAlignment: CrossAxisAlignment.end,
                 children: [
                   IconButton.filledTonal(
-                    onPressed: _loading ? null : _listen,
+                    onPressed: (_loading || _selfCoding) ? null : _listen,
                     style: IconButton.styleFrom(
                       backgroundColor:
                           _listening ? Colors.red.shade900 : panel,
@@ -1259,7 +1473,8 @@ Görselde seçilemeyen ayrıntılar hakkında kesin konuşma.
                   ),
                   IconButton.filledTonal(
                     tooltip: 'Fotoğraf ekle',
-                    onPressed: _loading ? null : _showImageOptions,
+                    onPressed:
+                        (_loading || _selfCoding) ? null : _showImageOptions,
                     style: IconButton.styleFrom(
                       backgroundColor: panel,
                       foregroundColor: gold,
@@ -1286,7 +1501,8 @@ Görselde seçilemeyen ayrıntılar hakkında kesin konuşma.
                   const SizedBox(width: 6),
                   IconButton.filled(
                     tooltip: _loading ? 'Durdur' : 'Gönder',
-                    onPressed: _loading ? _cancelLoading : _send,
+                    onPressed:
+                        _selfCoding ? null : (_loading ? _cancelLoading : _send),
                     style: IconButton.styleFrom(
                       backgroundColor: _loading ? Colors.redAccent : gold,
                       foregroundColor: _loading ? Colors.white : Colors.black,
