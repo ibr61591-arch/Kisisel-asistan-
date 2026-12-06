@@ -19,12 +19,40 @@ workflows:
           mkdir -p android/app
           echo "$GOOGLE_SERVICES_JSON" > android/app/google-services.json
 
+      - name: Logo ve Uygulama Ikonlarini Hazirla
+        script: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import shutil
+
+          logo = Path("logo.png")
+          if logo.exists():
+              # 1. Uygulama ici asset olarak kopyala
+              Path("assets").mkdir(exist_ok=True)
+              shutil.copy(logo, "assets/logo.png")
+
+              # 2. Android launcher ikonlarini degistir
+              res_dir = Path("android/app/src/main/res")
+              for mipmap in res_dir.glob("mipmap-*"):
+                  if mipmap.is_dir():
+                      shutil.copy(logo, mipmap / "ic_launcher.png")
+
+              # 3. pubspec.yaml icine assets/logo.png tanimla
+              pubspec = Path("pubspec.yaml")
+              ps = pubspec.read_text()
+              if "assets/logo.png" not in ps:
+                  if "flutter:" in ps:
+                      ps = ps.replace("flutter:\n", "flutter:\n  assets:\n    - assets/logo.png\n", 1)
+                  else:
+                      ps += "\nflutter:\n  assets:\n    - assets/logo.png\n"
+                  pubspec.write_text(ps)
+          PY
+
       - name: Izinleri ve Lint ayarlarini duzenle
         script: |
           python3 - <<'PY'
           from pathlib import Path
 
-          # 1. AndroidManifest.xml izinleri (Internet, Mikrofon, Kamera)
           p = Path("android/app/src/main/AndroidManifest.xml")
           s = p.read_text()
 
@@ -40,7 +68,6 @@ workflows:
 
           p.write_text(s)
 
-          # 2. Gradle Lint kontrolünü kapat (Java/Lint çökmesini önler)
           for gradle_name in ["build.gradle.kts", "build.gradle"]:
               gp = Path(f"android/app/{gradle_name}")
               if gp.exists():
