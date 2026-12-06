@@ -1367,10 +1367,13 @@ class _AsistanEkraniState extends State<AsistanEkrani> {
                       child: Column(
                         mainAxisSize: MainAxisSize.min,
                         children: [
-                          const Icon(
-                            Icons.auto_awesome,
-                            size: 56,
-                            color: gold,
+                          ClipOval(
+                         child: Image.asset(
+                         'assets/logo.png',
+                           width: 96,
+                           height: 96,
+                           fit: BoxFit.cover,
+                            ),
                           ),
                           const SizedBox(height: 16),
                           const Text(
