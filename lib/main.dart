@@ -86,12 +86,20 @@ class _AsistanEkraniState extends State<AsistanEkrani> {
   final List<Map<String, String>> _messages = [];
 
   String _apiKey = '';
-  String _model = 'gemini-2.5-flash-lite';
+  String _model = 'gemini-2.5-flash';
+  double _speechRate = 0.52;
 
   String _systemPrompt =
       'Sen Türkçe konuşan, açık, doğru ve yardımcı bir kişisel yapay zeka asistanısın. '
-      'Fotoğrafları dikkatlice incele. Görmediğin ayrıntıları uydurma. '
-      'Bilmediğin konularda bunu açıkça belirt.';
+      'Güncel bilgiler, haberler, hava durumu ve fiyatlar için Google Arama aracını kullan. '
+      'Fotoğrafları dikkatlice incele. Görmediğin ayrıntıları uydurma.';
+
+  List<String> _quickPrompts = [
+    'Güncel altın ve dolar fiyatları',
+    'Bugün Türkiye gündeminde neler var?',
+    'Bana pratik bir akşam yemeği öner',
+    'Bu metni özetle',
+  ];
 
   bool _loading = false;
   bool _cancelRequested = false;
@@ -105,7 +113,6 @@ class _AsistanEkraniState extends State<AsistanEkrani> {
     _initTts();
     _load();
   }
-
   void _initTts() {
     _tts.setStartHandler(() {
       if (mounted) setState(() => _speaking = true);
@@ -123,7 +130,6 @@ class _AsistanEkraniState extends State<AsistanEkrani> {
 
   String _cleanTextForSpeech(String text) {
     return text
-        .replaceAll(RegExp(r'```[\s\(\S\)]*?```'), ' Kod bloğu. ')
         .replaceAll(RegExp(r'[*#_`~>]'), '')
         .replaceAll(RegExp(r'\s+'), ' ')
         .trim();
@@ -133,6 +139,7 @@ class _AsistanEkraniState extends State<AsistanEkrani> {
     if (!_voiceReply) return;
     final clean = _cleanTextForSpeech(text);
     if (clean.isNotEmpty) {
+      await _tts.setSpeechRate(_speechRate);
       await _tts.speak(clean);
     }
   }
@@ -180,6 +187,8 @@ class _AsistanEkraniState extends State<AsistanEkrani> {
       final newModel = data['model'];
       final newPrompt = data['system_prompt'];
       final newVoice = data['voice_reply'];
+      final newRate = data['speech_rate'];
+      final newQuick = data['quick_prompts'];
       final configVersion = data['config_version'];
 
       final prefs = await SharedPreferences.getInstance();
@@ -187,15 +196,24 @@ class _AsistanEkraniState extends State<AsistanEkrani> {
       if (newModel is String && newModel.trim().isNotEmpty) {
         await prefs.setString('gemini_model', newModel.trim());
       }
-
       if (newPrompt is String && newPrompt.trim().isNotEmpty) {
         await prefs.setString('system_prompt', newPrompt.trim());
       }
-
       if (newVoice is bool) {
         await prefs.setBool('voice_reply', newVoice);
       }
-
+      if (newRate is num) {
+        await prefs.setDouble('speech_rate', newRate.toDouble());
+      }
+      if (newQuick is List) {
+        final list = newQuick
+            .map((e) => e.toString())
+            .where((e) => e.trim().isNotEmpty)
+            .toList();
+        if (list.isNotEmpty) {
+          await prefs.setStringList('quick_prompts', list);
+        }
+      }
       if (configVersion is String) {
         await prefs.setString('remote_config_version', configVersion);
       }
@@ -206,19 +224,28 @@ class _AsistanEkraniState extends State<AsistanEkrani> {
         if (newModel is String && newModel.trim().isNotEmpty) {
           _model = newModel.trim();
         }
-
         if (newPrompt is String && newPrompt.trim().isNotEmpty) {
           _systemPrompt = newPrompt.trim();
         }
-
         if (newVoice is bool) {
           _voiceReply = newVoice;
+        }
+        if (newRate is num) {
+          _speechRate = newRate.toDouble();
+        }
+        if (newQuick is List) {
+          final list = newQuick
+              .map((e) => e.toString())
+              .where((e) => e.trim().isNotEmpty)
+              .toList();
+          if (list.isNotEmpty) {
+            _quickPrompts = list;
+          }
         }
       });
 
       if (showMessage && mounted) {
         final announcement = data['announcement'];
-
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             content: Text(
@@ -241,7 +268,6 @@ class _AsistanEkraniState extends State<AsistanEkrani> {
       }
     }
   }
-
   Future<void> _load() async {
     final prefs = await SharedPreferences.getInstance();
 
@@ -249,20 +275,22 @@ class _AsistanEkraniState extends State<AsistanEkrani> {
 
     setState(() {
       _apiKey = prefs.getString('gemini_api_key') ?? '';
-      _model = prefs.getString('gemini_model') ?? 'gemini-2.5-flash-lite';
+      _model = prefs.getString('gemini_model') ?? 'gemini-2.5-flash';
       _systemPrompt = prefs.getString('system_prompt') ?? _systemPrompt;
       _voiceReply = prefs.getBool('voice_reply') ?? true;
+      _speechRate = prefs.getDouble('speech_rate') ?? 0.52;
+
+      final savedQuick = prefs.getStringList('quick_prompts');
+      if (savedQuick != null && savedQuick.isNotEmpty) {
+        _quickPrompts = savedQuick;
+      }
 
       final raw = prefs.getString('chat_history');
-
       if (raw != null) {
         try {
           final decoded = jsonDecode(raw) as List;
-
           _messages.addAll(
-            decoded.map(
-              (e) => Map<String, String>.from(e),
-            ),
+            decoded.map((e) => Map<String, String>.from(e)),
           );
         } catch (_) {
           _messages.clear();
@@ -271,6 +299,7 @@ class _AsistanEkraniState extends State<AsistanEkrani> {
     });
 
     await _tts.setLanguage('tr-TR');
+    await _tts.setSpeechRate(_speechRate);
     await _checkRemoteSettings(showMessage: false);
 
     if (_apiKey.isEmpty && mounted) {
@@ -279,7 +308,8 @@ class _AsistanEkraniState extends State<AsistanEkrani> {
       });
     }
   }
-    Future<void> _saveHistory() async {
+
+  Future<void> _saveHistory() async {
     final prefs = await SharedPreferences.getInstance();
 
     final trimmed = _messages.length > 100
@@ -293,10 +323,7 @@ class _AsistanEkraniState extends State<AsistanEkrani> {
       };
     }).toList();
 
-    await prefs.setString(
-      'chat_history',
-      jsonEncode(history),
-    );
+    await prefs.setString('chat_history', jsonEncode(history));
   }
 
   Future<void> _settings() async {
@@ -305,6 +332,7 @@ class _AsistanEkraniState extends State<AsistanEkrani> {
     final prompt = TextEditingController(text: _systemPrompt);
 
     bool voice = _voiceReply;
+    double rate = _speechRate;
 
     try {
       await showDialog<void>(
@@ -318,6 +346,7 @@ class _AsistanEkraniState extends State<AsistanEkrani> {
                 content: SingleChildScrollView(
                   child: Column(
                     mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       TextField(
                         controller: key,
@@ -351,9 +380,27 @@ class _AsistanEkraniState extends State<AsistanEkrani> {
                           setDialog(() => voice = v);
                         },
                       ),
+                      if (voice) ...[
+                        Text(
+                          'Okuma Hızı: ${(rate * 2).toStringAsFixed(1)}x',
+                          style: TextStyle(
+                            color: Colors.grey.shade300,
+                            fontSize: 13,
+                          ),
+                        ),
+                        Slider(
+                          value: rate,
+                          min: 0.3,
+                          max: 0.9,
+                          divisions: 6,
+                          activeColor: gold,
+                          onChanged: (v) {
+                            setDialog(() => rate = v);
+                          },
+                        ),
+                      ],
                       Text(
-                        'API anahtarı cihazda saklanır. '
-                        'Kota dolduğunda otomatik olarak yedek modellere geçilir.',
+                        'Canlı Google Arama aktif. Kota veya yoğunlukta yedek modellere geçilir.',
                         style: TextStyle(
                           color: Colors.grey.shade400,
                           fontSize: 12,
@@ -377,7 +424,7 @@ class _AsistanEkraniState extends State<AsistanEkrani> {
 
                       final newKey = key.text.trim();
                       final newModel = model.text.trim().isEmpty
-                          ? 'gemini-2.5-flash-lite'
+                          ? 'gemini-2.5-flash'
                           : model.text.trim();
                       final newPrompt = prompt.text.trim().isEmpty
                           ? _systemPrompt
@@ -387,6 +434,7 @@ class _AsistanEkraniState extends State<AsistanEkrani> {
                       await prefs.setString('gemini_model', newModel);
                       await prefs.setString('system_prompt', newPrompt);
                       await prefs.setBool('voice_reply', voice);
+                      await prefs.setDouble('speech_rate', rate);
 
                       if (!mounted) return;
 
@@ -395,6 +443,7 @@ class _AsistanEkraniState extends State<AsistanEkrani> {
                         _model = newModel;
                         _systemPrompt = newPrompt;
                         _voiceReply = voice;
+                        _speechRate = rate;
                       });
 
                       if (ctx.mounted) {
@@ -415,8 +464,6 @@ class _AsistanEkraniState extends State<AsistanEkrani> {
       prompt.dispose();
     }
   }
-
-  // Son 6 mesajı bağlam olarak alır (hız ve kota tasarrufu sağlar)
   List<Map<String, String>> _recentHistory() {
     final validMessages = _messages
         .where((m) => (m['text'] ?? '').trim().isNotEmpty)
@@ -426,11 +473,9 @@ class _AsistanEkraniState extends State<AsistanEkrani> {
         ? validMessages.sublist(0, validMessages.length - 1)
         : <Map<String, String>>[];
 
-    final recent = previous.length > 6
+    return previous.length > 6
         ? previous.sublist(previous.length - 6)
         : previous;
-
-    return recent;
   }
 
   String _makePrompt(String question) {
@@ -460,8 +505,8 @@ $question
 
     final candidates = <String>{
       _model.trim(),
-      'gemini-2.5-flash-lite',
       'gemini-2.5-flash',
+      'gemini-2.5-flash-lite',
       'gemini-2.0-flash',
     }.toList();
 
@@ -470,54 +515,73 @@ $question
     for (final modelName in candidates) {
       if (_cancelRequested) return 'İstek iptal edildi.';
 
-      try {
-        final ai = GenerativeModel(
-          model: modelName,
-          apiKey: _apiKey.trim(),
-        );
+      for (final useSearch in [true, false]) {
+        if (_cancelRequested) return 'İstek iptal edildi.';
 
-        final buffer = StringBuffer();
-        final stream = ai
-            .generateContentStream([content])
-            .timeout(const Duration(seconds: 90));
+        try {
+          final ai = GenerativeModel(
+            model: modelName,
+            apiKey: _apiKey.trim(),
+            tools: useSearch ? [Tool.googleSearch()] : null,
+          );
 
-        await for (final chunk in stream) {
-          if (_cancelRequested) {
-            return buffer.isNotEmpty ? buffer.toString() : 'İstek iptal edildi.';
+          final buffer = StringBuffer();
+          final stream = ai
+              .generateContentStream([content])
+              .timeout(const Duration(seconds: 90));
+
+          await for (final chunk in stream) {
+            if (_cancelRequested) {
+              return buffer.isNotEmpty
+                  ? buffer.toString()
+                  : 'İstek iptal edildi.';
+            }
+
+            final part = chunk.text;
+            if (part != null && part.isNotEmpty) {
+              buffer.write(part);
+              onChunk(buffer.toString());
+            }
           }
 
-          final part = chunk.text;
-          if (part != null && part.isNotEmpty) {
-            buffer.write(part);
-            onChunk(buffer.toString());
+          final answer = buffer.toString().trim();
+          if (answer.isNotEmpty) {
+            return answer;
           }
+        } catch (e) {
+          final error = e.toString().toLowerCase();
+          lastError = e.toString();
+
+          if (useSearch &&
+              (error.contains('tool') ||
+                  error.contains('search') ||
+                  error.contains('grounding') ||
+                  error.contains('not supported'))) {
+            continue;
+          }
+
+          final shouldSwitchModel = error.contains('429') ||
+              error.contains('quota') ||
+              error.contains('resource_exhausted') ||
+              error.contains('not found') ||
+              error.contains('404') ||
+              error.contains('503') ||
+              error.contains('500') ||
+              error.contains('high demand') ||
+              error.contains('overloaded') ||
+              error.contains('unavailable');
+
+          if (shouldSwitchModel) {
+            break;
+          }
+
+          return 'Gemini API hatası: $e';
         }
-
-        final answer = buffer.toString().trim();
-        if (answer.isNotEmpty) {
-          return answer;
-        }
-      } catch (e) {
-        final error = e.toString().toLowerCase();
-        lastError = e.toString();
-
-        final isQuotaOrMissing = error.contains('429') ||
-            error.contains('quota') ||
-            error.contains('resource_exhausted') ||
-            error.contains('not found') ||
-            error.contains('404');
-
-        if (isQuotaOrMissing) {
-          continue;
-        }
-
-        return 'Gemini API hatası: $e';
       }
     }
 
-    return 'Tüm modellerin kotası doldu veya yanıt alınamadı. Lütfen daha sonra tekrar dene.\n($lastError)';
+    return 'Tüm modeller şu anda yoğun veya kotası dolu. Lütfen biraz sonra tekrar dene.\n($lastError)';
   }
-
   void _cancelLoading() {
     if (!_loading) return;
     setState(() {
@@ -576,6 +640,7 @@ $question
       await _speakText(answer);
     }
   }
+
   Future<void> _showImageOptions() async {
     if (_loading) return;
 
@@ -726,7 +791,6 @@ $question
       );
     }
   }
-
   Future<void> _sendImage(
     Uint8List bytes,
     String mimeType,
@@ -808,11 +872,9 @@ Görselde seçilemeyen ayrıntılar hakkında kesin konuşma.
   Future<void> _listen() async {
     if (_listening) {
       await _speech.stop();
-
       if (mounted) {
         setState(() => _listening = false);
       }
-
       return;
     }
 
@@ -836,9 +898,7 @@ Görselde seçilemeyen ayrıntılar hakkında kesin konuşma.
     if (!available) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
-          content: Text(
-            'Ses tanıma kullanılamıyor veya izin verilmedi.',
-          ),
+          content: Text('Ses tanıma kullanılamıyor veya izin verilmedi.'),
         ),
       );
       return;
@@ -890,7 +950,6 @@ Görselde seçilemeyen ayrıntılar hakkında kesin konuşma.
 
     if (ok == true && mounted) {
       setState(() => _messages.clear());
-
       await _saveHistory();
       await _stopSpeaking();
 
@@ -908,16 +967,23 @@ Görselde seçilemeyen ayrıntılar hakkında kesin konuşma.
   void dispose() {
     _input.dispose();
     _scroll.dispose();
-
     unawaited(_speech.stop());
     unawaited(_tts.stop());
-
     super.dispose();
   }
-
-    Widget _messageContent(Map<String, String> message, bool isUser) {
+  Widget _messageContent(
+    Map<String, String> message,
+    bool isUser,
+    int index,
+  ) {
     final image = message['image'];
     final text = message['text'] ?? '';
+
+    final canRetry = !isUser &&
+        !_loading &&
+        index > 0 &&
+        _messages[index - 1]['role'] == 'user' &&
+        (_messages[index - 1]['image'] ?? '').isEmpty;
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -942,44 +1008,85 @@ Görselde seçilemeyen ayrıntılar hakkında kesin konuşma.
           ),
         ),
         if (!isUser && text.isNotEmpty && text != '...') ...[
-          const SizedBox(height: 6),
-          Align(
-            alignment: Alignment.centerRight,
-            child: InkWell(
-              borderRadius: BorderRadius.circular(8),
-              onTap: () async {
-                await Clipboard.setData(ClipboardData(text: text));
-                if (mounted) {
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    const SnackBar(
-                      content: Text('Yanıt kopyalandı.'),
-                      duration: Duration(seconds: 1),
-                    ),
-                  );
-                }
-              },
-              child: Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Icon(
-                      Icons.copy,
-                      size: 14,
-                      color: gold.withValues(alpha: 0.8),
-                    ),
-                    const SizedBox(width: 4),
-                    Text(
-                      'Kopyala',
-                      style: TextStyle(
-                        fontSize: 11,
+          const SizedBox(height: 8),
+          Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              InkWell(
+                borderRadius: BorderRadius.circular(8),
+                onTap: () async {
+                  await Clipboard.setData(ClipboardData(text: text));
+                  if (mounted) {
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      const SnackBar(
+                        content: Text('Yanıt kopyalandı.'),
+                        duration: Duration(seconds: 1),
+                      ),
+                    );
+                  }
+                },
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 6,
+                    vertical: 2,
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(
+                        Icons.copy,
+                        size: 14,
                         color: gold.withValues(alpha: 0.8),
                       ),
-                    ),
-                  ],
+                      const SizedBox(width: 4),
+                      Text(
+                        'Kopyala',
+                        style: TextStyle(
+                          fontSize: 11,
+                          color: gold.withValues(alpha: 0.8),
+                        ),
+                      ),
+                    ],
+                  ),
                 ),
               ),
-            ),
+              if (canRetry) ...[
+                const SizedBox(width: 12),
+                InkWell(
+                  borderRadius: BorderRadius.circular(8),
+                  onTap: () {
+                    final prevQuestion = _messages[index - 1]['text'] ?? '';
+                    if (prevQuestion.isNotEmpty) {
+                      _send(prevQuestion);
+                    }
+                  },
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 6,
+                      vertical: 2,
+                    ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(
+                          Icons.refresh,
+                          size: 14,
+                          color: gold.withValues(alpha: 0.8),
+                        ),
+                        const SizedBox(width: 4),
+                        Text(
+                          'Yenile',
+                          style: TextStyle(
+                            fontSize: 11,
+                            color: gold.withValues(alpha: 0.8),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ],
+            ],
           ),
         ],
       ],
@@ -1041,8 +1148,8 @@ Görselde seçilemeyen ayrıntılar hakkında kesin konuşma.
           Expanded(
             child: _messages.isEmpty
                 ? Center(
-                    child: Padding(
-                      padding: const EdgeInsets.all(28),
+                    child: SingleChildScrollView(
+                      padding: const EdgeInsets.all(24),
                       child: Column(
                         mainAxisSize: MainAxisSize.min,
                         children: [
@@ -1062,11 +1169,30 @@ Görselde seçilemeyen ayrıntılar hakkında kesin konuşma.
                           ),
                           const SizedBox(height: 8),
                           Text(
-                            'Mesaj yazabilir, konuşabilir veya fotoğraf gönderebilirsin.',
+                            'Mesaj yazabilir, konuşabilir, fotoğraf gönderebilir veya hazır soruları seçebilirsin.',
                             textAlign: TextAlign.center,
                             style: TextStyle(
                               color: Colors.grey.shade500,
                             ),
+                          ),
+                          const SizedBox(height: 20),
+                          Wrap(
+                            spacing: 8,
+                            runSpacing: 8,
+                            alignment: WrapAlignment.center,
+                            children: _quickPrompts.map((prompt) {
+                              return ActionChip(
+                                backgroundColor: panel,
+                                side: BorderSide(
+                                  color: gold.withValues(alpha: 0.35),
+                                ),
+                                label: Text(
+                                  prompt,
+                                  style: const TextStyle(fontSize: 13),
+                                ),
+                                onPressed: () => _send(prompt),
+                              );
+                            }).toList(),
                           ),
                         ],
                       ),
@@ -1101,7 +1227,7 @@ Görselde seçilemeyen ayrıntılar hakkında kesin konuşma.
                             ),
                             borderRadius: BorderRadius.circular(18),
                           ),
-                          child: _messageContent(_messages[i], user),
+                          child: _messageContent(_messages[i], user, i),
                         ),
                       );
                     },
