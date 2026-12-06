@@ -1,24 +1,3 @@
-workflows:
-  android-apk-workflow:
-    name: Kisisel AI Asistan - Android APK
-    max_build_duration: 45
-
-    environment:
-      groups:
-        - firebase
-      flutter: stable
-      java: 21
-
-    scripts:
-      - name: Android proje dosyalarini hazirla
-        script: |
-          flutter create . --platforms=android --org com.kisiselasistan
-
-      - name: Firebase dosyasini hazirla
-        script: |
-          mkdir -p android/app
-          echo "$GOOGLE_SERVICES_JSON" > android/app/google-services.json
-
       - name: Logo ve Uygulama Ikonlarini Hazirla
         script: |
           python3 - <<'PY'
@@ -27,70 +6,20 @@ workflows:
 
           logo = Path("logo.png")
           if logo.exists():
-              # 1. Uygulama ici asset olarak kopyala
               Path("assets").mkdir(exist_ok=True)
               shutil.copy(logo, "assets/logo.png")
 
-              # 2. Android launcher ikonlarini degistir
               res_dir = Path("android/app/src/main/res")
               for mipmap in res_dir.glob("mipmap-*"):
                   if mipmap.is_dir():
                       shutil.copy(logo, mipmap / "ic_launcher.png")
 
-              # 3. pubspec.yaml icine assets/logo.png tanimla
               pubspec = Path("pubspec.yaml")
               ps = pubspec.read_text()
               if "assets/logo.png" not in ps:
-                  if "flutter:" in ps:
-                      ps = ps.replace("flutter:\n", "flutter:\n  assets:\n    - assets/logo.png\n", 1)
+                  if "\nflutter:\n" in ps:
+                      ps = ps.replace("\nflutter:\n", "\nflutter:\n  assets:\n    - assets/logo.png\n", 1)
                   else:
                       ps += "\nflutter:\n  assets:\n    - assets/logo.png\n"
                   pubspec.write_text(ps)
           PY
-
-      - name: Izinleri ve Lint ayarlarini duzenle
-        script: |
-          python3 - <<'PY'
-          from pathlib import Path
-
-          p = Path("android/app/src/main/AndroidManifest.xml")
-          s = p.read_text()
-
-          permissions = [
-              '<uses-permission android:name="android.permission.INTERNET"/>',
-              '<uses-permission android:name="android.permission.RECORD_AUDIO"/>',
-              '<uses-permission android:name="android.permission.CAMERA"/>',
-          ]
-
-          for perm in permissions:
-              if perm not in s:
-                  s = s.replace("<application", perm + "\n    <application", 1)
-
-          p.write_text(s)
-
-          for gradle_name in ["build.gradle.kts", "build.gradle"]:
-              gp = Path(f"android/app/{gradle_name}")
-              if gp.exists():
-                  gs = gp.read_text()
-                  if "checkReleaseBuilds" not in gs:
-                      if gradle_name.endswith(".kts"):
-                          lint_block = "\nandroid {\n    lint {\n        checkReleaseBuilds = false\n        abortOnError = false\n    }\n}\n"
-                      else:
-                          lint_block = "\nandroid {\n    lint {\n        checkReleaseBuilds false\n        abortOnError false\n    }\n}\n"
-                      gp.write_text(gs + lint_block)
-          PY
-
-      - name: Paketleri indir
-        script: |
-          flutter pub get
-
-      - name: Kod analizini calistir
-        script: |
-          flutter analyze lib --no-fatal-infos
-
-      - name: Release APK olustur
-        script: |
-          flutter build apk --release
-
-    artifacts:
-      - build/app/outputs/flutter-apk/app-release.apk
