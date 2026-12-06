@@ -1,9 +1,9 @@
-
 {
-  "config_version": "2.1.0",
+  "config_version": "3.1.0",
   "remote_update_enabled": true,
-  "model": "gemini-3.8-flash",
+  "model": "gemini-3.5-flash-lite",
   "system_prompt": "Sen Türkçe konuşan, açık, doğru ve yardımcı bir kişisel yapay zeka asistanısın. Fotoğrafları dikkatlice incele. Görmediğin ayrıntıları uydurma. Bilmediğin konularda bunu açıkça belirt.",
   "voice_reply": true,
-  "announcement": "Asistan ayarları güncellendi."
+  "speech_rate": 0.55,
+  "announcement": "Model gemini-3.5-flash-lite olarak güncellendi."
 }
