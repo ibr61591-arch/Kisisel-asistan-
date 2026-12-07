@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:google_generative_ai/google_generative_ai.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:speech_to_text/speech_to_text.dart' as stt;
 import 'package:flutter_tts/flutter_tts.dart';
 import 'package:image_picker/image_picker.dart';
@@ -74,6 +75,7 @@ class _AsistanEkraniState extends State<AsistanEkrani> {
   static const String _repoOwner = 'ibr61591-arch';
   static const String _repoName = 'Kisisel-asistan-';
   static const String _codeFilePath = 'lib/main.dart';
+  static const FlutterSecureStorage _secureStorage = FlutterSecureStorage();
 
   static final Uri _remoteConfigUri = Uri.https(
     'raw.' 'githubusercontent.com',
@@ -277,19 +279,49 @@ class _AsistanEkraniState extends State<AsistanEkrani> {
       }
     }
   }
+  Future<String> _readSecret(
+    SharedPreferences prefs,
+    String key,
+  ) async {
+    try {
+      final secureValue = await _secureStorage.read(key: key);
+      if (secureValue != null && secureValue.isNotEmpty) {
+        await prefs.remove(key);
+        return secureValue;
+      }
+    } catch (_) {
+      // Secure storage geçici olarak erişilemezse eski değeri kaybetme.
+      return prefs.getString(key) ?? '';
+    }
+
+    final legacyValue = prefs.getString(key) ?? '';
+    if (legacyValue.isNotEmpty) {
+      try {
+        await _secureStorage.write(key: key, value: legacyValue);
+        await prefs.remove(key);
+      } catch (_) {
+        // Sonraki açılışta yeniden taşımayı denemek için eski değeri bırak.
+      }
+    }
+    return legacyValue;
+  }
+
   Future<void> _load() async {
     final prefs = await SharedPreferences.getInstance();
+    final geminiKey = await _readSecret(prefs, 'gemini_api_key');
+    final groqKey = await _readSecret(prefs, 'groq_api_key');
+    final githubToken = await _readSecret(prefs, 'github_token');
 
     if (!mounted) return;
 
     setState(() {
-      _apiKey = prefs.getString('gemini_api_key') ?? '';
-      _groqApiKey = prefs.getString('groq_api_key') ?? '';
+      _apiKey = geminiKey;
+      _groqApiKey = groqKey;
       _provider = prefs.getString('ai_provider') ?? 'gemini';
       _groqModel = prefs.getString('groq_model') ?? 'openai/gpt-oss-20b';
       _notes = prefs.getStringList('assistant_notes') ?? [];
-      _githubToken = prefs.getString('github_token') ?? '';
-      _model = prefs.getString('gemini_model') ?? 'gemini-2.5-flash';
+      _githubToken = githubToken;
+      _model = prefs.getString('gemini_model') ?? 'gemini-3.5-flash-lite';
       _systemPrompt = prefs.getString('system_prompt') ?? _systemPrompt;
       _voiceReply = prefs.getBool('voice_reply') ?? true;
       _speechRate = prefs.getDouble('speech_rate') ?? 0.52;
@@ -330,12 +362,25 @@ class _AsistanEkraniState extends State<AsistanEkrani> {
         ? _messages.sublist(_messages.length - 100)
         : _messages;
 
+    var savedImageCharacters = 0;
     final history = trimmed.map((message) {
+      final imageData = message['image'];
+      final keepImage = imageData != null &&
+          imageData.isNotEmpty &&
+          imageData.length <= 1000000 &&
+          savedImageCharacters + imageData.length <= 3000000;
+
+      if (keepImage) {
+        savedImageCharacters += imageData.length;
+      }
+
       return {
         'role': message['role'] ?? '',
         'text': message['text'] ?? '',
         if (message['fileName'] != null) 'fileName': message['fileName']!,
         if (message['fileMime'] != null) 'fileMime': message['fileMime']!,
+        if (keepImage) 'image': imageData!,
+        if (keepImage && message['mime'] != null) 'mime': message['mime']!,
       };
     }).toList();
 
@@ -469,11 +514,35 @@ class _AsistanEkraniState extends State<AsistanEkrani> {
                           ? _systemPrompt
                           : prompt.text.trim();
 
-                      await prefs.setString('gemini_api_key', newKey);
-                      await prefs.setString('groq_api_key', newGroqKey);
+                      try {
+                        await _secureStorage.write(
+                          key: 'gemini_api_key',
+                          value: newKey,
+                        );
+                        await _secureStorage.write(
+                          key: 'groq_api_key',
+                          value: newGroqKey,
+                        );
+                        await _secureStorage.write(
+                          key: 'github_token',
+                          value: newGh,
+                        );
+                        await prefs.remove('gemini_api_key');
+                        await prefs.remove('groq_api_key');
+                        await prefs.remove('github_token');
+                      } catch (e) {
+                        if (ctx.mounted) {
+                          ScaffoldMessenger.of(ctx).showSnackBar(
+                            SnackBar(
+                              content: Text('Güvenli kayıt başarısız: $e'),
+                            ),
+                          );
+                        }
+                        return;
+                      }
+
                       await prefs.setString('ai_provider', provider);
                       await prefs.setString('groq_model', 'openai/gpt-oss-20b');
-                      await prefs.setString('github_token', newGh);
                       await prefs.setString('gemini_model', newModel);
                       await prefs.setString('system_prompt', newPrompt);
                       await prefs.setBool('voice_reply', voice);
