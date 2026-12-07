@@ -1,17 +1,34 @@
-# Kişisel AI Asistan 2.0
+# Kişisel AI Asistan 2.1
 
-Flutter tabanlı Android uygulaması.
+Flutter tabanlı Android kişisel asistan uygulaması. Mevcut Gemini sohbet altyapısı korunarak ikinci sağlayıcı, canlı bilgi ve yerel not özellikleri eklenmiştir.
 
-- Gemini API ile sohbet
-- Son 12 mesajı bağlam olarak kullanma ve sohbet geçmişini cihazda saklama
-- Türkçe sesli giriş ve yanıtları sesli okuma
-- Siyah-altın arayüz
-- Model ve asistan talimatı ayarları
+## Özellikler
+- Google Gemini ile sohbet
+- Groq üzerinden OpenAI GPT-OSS 20B ile alternatif sohbet (ücretsiz katman, kullanım limitleri geçerlidir)
+- Güncel bilgi ve haberler için DuckDuckGo web araması (`/ara sorgu`)
+- Open-Meteo üzerinden canlı hava durumu (`/hava şehir`; şehir yazılmazsa Kayseri)
+- Yerel not defteri (`/not not metni`, `/notlar`, ayrıca “Bunu not al ...”)
+- PDF, TXT, CSV, Markdown ve JSON dosyalarını Gemini ile inceleme
+- Fotoğraf analizi, Türkçe sesli giriş ve sesli yanıt
+- Sohbet geçmişini cihazda saklama; isteklerde son konuşmalardan sınırlı bağlam kullanma
+- Hızlı eylem çipleri ve yanıt hazırlanırken durum göstergesi
+
+## API ayarları
+1. Uygulamada Ayarlar bölümünü açın.
+2. Sağlayıcı olarak Google Gemini veya Groq seçin.
+3. Seçtiğiniz sağlayıcının API anahtarını girin ve kaydedin.
+4. Dosya ve görsel analizi Gemini kullandığından bu özellikler için Gemini anahtarı gereklidir.
+
+Groq GPT-OSS 20B erişimi ücretsiz kullanım katmanında sunulabilir; hız ve günlük kullanım limitleri hesap ve sağlayıcı politikalarına göre değişebilir. API anahtarları cihazdaki uygulama tercihlerinde saklanır; istemci uygulamasına gömülen anahtar tamamen gizli değildir.
+
+## Canlı internet ve hava durumu
+- `/ara Türkiye gündemi` gibi bir komutla web araması başlatılabilir. Güncel haber, fiyat, kur ve benzeri ifadeler otomatik olarak arama tetikler.
+- `/hava Kayseri` gibi bir komutla güncel hava verisi alınır. Hava durumu Open-Meteo servisinden, web araması DuckDuckGo HTML sonuçlarından alınır. Üçüncü taraf servislerin erişilebilirliği ve sonuçları değişebilir.
+
+## Notlar
+- `/not Dişçi randevusunu ara` not kaydeder.
+- `/notlar` kayıtlı notları gösterir.
+- Notlar cihazda yerel olarak saklanır. Bu sürüm işletim sistemi bildirimi/arka plan alarmı göndermez.
 
 ## APK derleme
 GitHub deposuna bu klasörün içeriğini yükleyin. Codemagic'te `android-apk-workflow` iş akışını başlatın. Başarılı derlemeden sonra `app-release.apk` dosyasını indirin.
-
-## API anahtarı
-İlk açılışta Ayarlar bölümüne Gemini API anahtarınızı girin. Anahtar uygulama tercihlerinde cihazda saklanır. İstemci APK'sına girilen anahtar tamamen gizli değildir; geniş dağıtım için sunucu tarafı proxy kullanılması önerilir. Ücretsiz API erişiminde kota ve hız sınırları bulunur ve değişebilir.
-
-Varsayılan model: `gemini-3.8-flash`.

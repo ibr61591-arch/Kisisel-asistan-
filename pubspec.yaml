@@ -3,7 +3,7 @@ name: kisisel_asistan
 description: Kişisel AI Asistan Flutter uygulaması
 publish_to: 'none'
 
-version: 2.0.0+2
+version: 2.1.0+3
 
 environment:
   sdk: '>=3.2.0 <4.0.0'
@@ -13,6 +13,7 @@ dependencies:
     sdk: flutter
 
   image_picker: ^1.1.2
+  file_picker: ^8.1.7
   google_generative_ai: ^0.4.6
   speech_to_text: ^7.0.0
   flutter_tts: ^4.2.0
@@ -26,3 +27,5 @@ dev_dependencies:
 
 flutter:
   uses-material-design: true
+  assets:
+    - assets/logo.png
