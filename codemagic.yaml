@@ -167,6 +167,22 @@ workflows:
           p = Path("android/app/src/main/AndroidManifest.xml")
           s = p.read_text()
 
+          # Secure storage anahtarlarinin Android yedegine kopyalanmasini engelle.
+          if 'android:allowBackup=' not in s:
+              s = s.replace(
+                  "<application",
+                  '<application android:allowBackup="false"',
+                  1,
+              )
+          else:
+              import re
+              s = re.sub(
+                  r'android:allowBackup="[^"]*"',
+                  'android:allowBackup="false"',
+                  s,
+                  count=1,
+              )
+
           permissions = [
               '<uses-permission android:name="android.permission.INTERNET"/>',
               '<uses-permission android:name="android.permission.RECORD_AUDIO"/>',
