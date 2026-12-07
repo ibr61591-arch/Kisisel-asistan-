@@ -83,20 +83,40 @@ workflows:
           python3 - <<'PYCODE'
           from pathlib import Path
 
-          gradle_file = Path("android/build.gradle")
-          if not gradle_file.exists():
-              raise SystemExit("HATA: android/build.gradle bulunamadi")
+          candidates = [Path("android/build.gradle.kts"), Path("android/build.gradle")]
+          gradle_file = next((p for p in candidates if p.exists()), None)
+          if gradle_file is None:
+              raise SystemExit("HATA: android/build.gradle(.kts) bulunamadi")
 
           source = gradle_file.read_text()
           marker = "// CODEMAGIC_COMPILE_SDK_36_FOR_ALL_ANDROID_SUBPROJECTS"
           if marker not in source:
-              source += """
+              if gradle_file.suffix == ".kts":
+                  source += """
 
           // CODEMAGIC_COMPILE_SDK_36_FOR_ALL_ANDROID_SUBPROJECTS
-          // Flutter eklentileri de uygulamayla ayni Android API seviyesinde derlenir.
-          subprojects { subproject ->
-              subproject.afterEvaluate {
-                  def androidExtension = subproject.extensions.findByName("android")
+          // Flutter Android eklentilerini API 36 ile derle.
+          subprojects {
+              val childProject = this
+              afterEvaluate {
+                  val androidExtension = childProject.extensions.findByName("android")
+                  if (androidExtension != null) {
+                      val setter = androidExtension.javaClass.methods.firstOrNull {
+                          it.name == "setCompileSdkVersion" && it.parameterCount == 1
+                      }
+                      setter?.invoke(androidExtension, 36)
+                  }
+              }
+          }
+          """
+              else:
+                  source += """
+
+          // CODEMAGIC_COMPILE_SDK_36_FOR_ALL_ANDROID_SUBPROJECTS
+          // Flutter Android eklentilerini API 36 ile derle.
+          subprojects { childProject ->
+              childProject.afterEvaluate {
+                  def androidExtension = childProject.extensions.findByName("android")
                   if (androidExtension != null) {
                       androidExtension.compileSdkVersion(36)
                   }
@@ -105,7 +125,7 @@ workflows:
           """
               gradle_file.write_text(source)
 
-          print("Tum Android alt projeleri icin compileSdk 36 ayarlandi.")
+          print("Tum Android alt projeleri icin compileSdk 36 ayari eklendi:", gradle_file)
           PYCODE
 
       - name: Firebase dosyasini hazirla
