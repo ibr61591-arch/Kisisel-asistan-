@@ -371,7 +371,7 @@ class _AsistanEkraniState extends State<AsistanEkrani> {
           savedImageCharacters + imageData.length <= 3000000;
 
       if (keepImage) {
-        savedImageCharacters += imageData.length;
+        savedImageCharacters += imageData!.length;
       }
 
       return {
