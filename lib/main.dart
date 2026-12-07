@@ -105,9 +105,10 @@ class _AsistanEkraniState extends State<AsistanEkrani> {
   List<String> _notes = [];
   List<String> _memories = [];
   bool _appUpdateLoading = false;
-  static const String _appVersion = '2.6.1';
+  static const String _appVersion = '2.6.2';
   static final Uri _latestReleaseUri = Uri.https('api.github.com', '/repos/ibr61591-arch/Kisisel-asistan-/releases/latest');
   double _speechRate = 0.52;
+  String _weatherCity = 'Kahramanmaraş';
 
   String _systemPrompt =
       'Sen Türkçe konuşan, açık, doğru ve yardımcı bir kişisel yapay zeka asistanısın. '
@@ -272,6 +273,7 @@ class _AsistanEkraniState extends State<AsistanEkrani> {
       final newVoice = data['voice_reply'];
       final newRate = data['speech_rate'];
       final newQuick = data['quick_prompts'];
+      final newWeatherCity = data['weather_city'];
 
       final prefs = await SharedPreferences.getInstance();
 
@@ -286,6 +288,9 @@ class _AsistanEkraniState extends State<AsistanEkrani> {
       }
       if (newRate is num) {
         await prefs.setDouble('speech_rate', newRate.toDouble());
+      }
+      if (newWeatherCity is String && newWeatherCity.trim().isNotEmpty) {
+        await prefs.setString('weather_city', newWeatherCity.trim());
       }
       if (newQuick is List) {
         final list = newQuick
@@ -311,6 +316,9 @@ class _AsistanEkraniState extends State<AsistanEkrani> {
         }
         if (newRate is num) {
           _speechRate = newRate.toDouble();
+        }
+        if (newWeatherCity is String && newWeatherCity.trim().isNotEmpty) {
+          _weatherCity = newWeatherCity.trim();
         }
         if (newQuick is List) {
           final list = newQuick
@@ -394,6 +402,7 @@ class _AsistanEkraniState extends State<AsistanEkrani> {
       _systemPrompt = prefs.getString('system_prompt') ?? _systemPrompt;
       _voiceReply = prefs.getBool('voice_reply') ?? true;
       _speechRate = prefs.getDouble('speech_rate') ?? 0.52;
+      _weatherCity = prefs.getString('weather_city') ?? 'Kahramanmaraş';
 
       final savedQuick = prefs.getStringList('quick_prompts');
       if (savedQuick != null && savedQuick.isNotEmpty) {
@@ -907,7 +916,7 @@ class _AsistanEkraniState extends State<AsistanEkrani> {
 
   Future<String> _fetchWeather(String city) async {
     try {
-      final place = city.trim().isEmpty ? 'Kahramanmaraş' : city.trim();
+      final place = city.trim().isEmpty ? _weatherCity : city.trim();
       final geo = await http.get(Uri.https('geocoding-api.open-meteo.com', '/v1/search', {
         'name': place, 'count': '1', 'language': 'tr', 'format': 'json'
       })).timeout(const Duration(seconds: 12));
@@ -1861,7 +1870,14 @@ class _AsistanEkraniState extends State<AsistanEkrani> {
       appBar: AppBar(
         title: const Row(
           children: [
-            Icon(Icons.auto_awesome, color: gold),
+            ClipOval(
+              child: Image.asset(
+                'assets/logo.png',
+                width: 34,
+                height: 34,
+                fit: BoxFit.cover,
+              ),
+            ),
             SizedBox(width: 9),
             Text(
               'Kişisel AI Asistan',
@@ -2033,7 +2049,7 @@ class _AsistanEkraniState extends State<AsistanEkrani> {
               scrollDirection: Axis.horizontal,
               padding: const EdgeInsets.symmetric(horizontal: 10),
               children: [
-                ActionChip(label: const Text('Hava durumu'), onPressed: _loading ? null : () => _send('/hava Kahramanmaraş')),
+                ActionChip(label: const Text('Hava durumu'), onPressed: _loading ? null : () => _send('/hava $_weatherCity')),
                 const SizedBox(width: 6),
                 ActionChip(label: const Text('Güncel ara'), onPressed: _loading ? null : () => _send('/ara Türkiye güncel haberler')),
                 const SizedBox(width: 6),
