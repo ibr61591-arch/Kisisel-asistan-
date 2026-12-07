@@ -263,7 +263,7 @@ class _MarketCenterPageState extends State<MarketCenterPage> {
                           Column(
                             crossAxisAlignment: CrossAxisAlignment.end,
                             children: [
-                              Text('$ ${_money(coin['current_price'], digits: 4)}',
+                              Text('\$ ${_money(coin['current_price'], digits: 4)}',
                                   style: const TextStyle(fontWeight: FontWeight.w600)),
                               Text(
                                 change is num ? '${positive ? '+' : ''}${change.toStringAsFixed(2)}% / 24 sa.' : 'Değişim yok',
@@ -290,7 +290,7 @@ class _MarketCenterPageState extends State<MarketCenterPage> {
             ),
             _sectionTitle('Veri kaynakları'),
             _panel(
-              child: const Column(
+              child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text('• Döviz: Frankfurter API (merkez bankalarının yayımladığı referans veriler)', style: TextStyle(fontSize: 12, height: 1.5)),
