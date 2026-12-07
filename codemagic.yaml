@@ -14,23 +14,6 @@ workflows:
         script: |
           flutter create . --platforms=android --org com.kisiselasistan
 
-          # Flutter plugin alt projelerinin de Android API 36 ile derlenmesini sagla.
-          cat >> android/build.gradle <<'GRADLE'
-
-          subprojects {
-              afterEvaluate { project ->
-                  if (project.plugins.hasPlugin('com.android.library') ||
-                      project.plugins.hasPlugin('com.android.application')) {
-                      def androidExtension = project.extensions.findByName('android')
-                      if (androidExtension != null) {
-                          androidExtension.compileSdkVersion(36)
-                          println("compileSdk 36 uygulandi: ${project.name}")
-                      }
-                  }
-              }
-          }
-          GRADLE
-
       - name: Android SDK 36 derleme ayarini yap
         script: |
           set -e
@@ -160,6 +143,39 @@ workflows:
       - name: Paketleri indir
         script: |
           flutter pub get
+
+      - name: Android eklentilerinin compileSdk ayarini duzelt
+        script: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import re
+
+          cache = Path.home() / ".pub-cache" / "hosted" / "pub.dev"
+          if not cache.exists():
+              raise SystemExit("Pub cache bulunamadi: " + str(cache))
+
+          changed = []
+          for gradle in cache.glob("*/android/build.gradle*"):
+              source = gradle.read_text()
+              updated = re.sub(
+                  r"(?m)^(\\s*compileSdk\\s*=\\s*)(?:[0-9]+)\\b",
+                  r"\\g<1>36",
+                  source,
+              )
+              updated = re.sub(
+                  r"(?m)^(\\s*compileSdkVersion\\s+)(?:[0-9]+)\\b",
+                  r"\\g<1>36",
+                  updated,
+              )
+              if updated != source:
+                  gradle.write_text(updated)
+                  changed.append(str(gradle))
+
+          for item in changed:
+              print("compileSdk 36 uygulandi:", item)
+          if not any("file_picker-" in item for item in changed):
+              raise SystemExit("file_picker Gradle ayari bulunamadi veya degistirilemedi")
+          PY
 
       - name: Kod analizini calistir
         script: |
