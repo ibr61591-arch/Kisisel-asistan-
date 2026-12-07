@@ -1539,7 +1539,7 @@ class _AsistanEkraniState extends State<AsistanEkrani> {
     setState(() => _listening = true);
 
     await _speech.listen(
-      options: stt.SpeechListenOptions(localeId: 'tr_TR'),
+      listenOptions: stt.SpeechListenOptions(localeId: 'tr_TR'),
       onResult: (result) {
         if (!mounted) return;
 
