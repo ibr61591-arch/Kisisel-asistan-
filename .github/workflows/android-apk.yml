@@ -1,0 +1,114 @@
+name: Android APK CI
+
+on:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  android:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Set up Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+
+      - name: Generate Android platform files
+        run: flutter create . --platforms=android --org com.kisiselasistan
+
+      - name: Install Android SDK 36
+        run: |
+          yes | sdkmanager --licenses >/dev/null
+          sdkmanager "platforms;android-36"
+
+      - name: Enforce compileSdk 36 for Android plugins
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          from pathlib import Path
+
+          candidates = [Path("android/build.gradle.kts"), Path("android/build.gradle")]
+          gradle_file = next((p for p in candidates if p.exists()), None)
+          if gradle_file is None:
+              raise SystemExit("Android root Gradle file not found")
+
+          source = gradle_file.read_text()
+          marker = "// CI_ENFORCE_COMPILE_SDK_36"
+          if marker not in source:
+              if gradle_file.suffix == ".kts":
+                  source += """
+
+          // CI_ENFORCE_COMPILE_SDK_36
+          subprojects {
+              val targetProject = this
+              fun forceCompileSdk36() {
+                  val ext = targetProject.extensions.findByName("android")
+                      ?: throw GradleException("Android extension missing: ${targetProject.path}")
+                  val setter = ext.javaClass.methods.firstOrNull {
+                      (it.name == "setCompileSdk" || it.name == "setCompileSdkVersion" ||
+                          it.name == "compileSdkVersion") && it.parameterCount == 1
+                  } ?: throw GradleException("compileSdk setter missing: ${targetProject.path}")
+                  setter.invoke(ext, 36)
+                  println("COMPILE_SDK_36_APPLIED: ${targetProject.path}")
+              }
+              plugins.withId("com.android.library") { forceCompileSdk36() }
+              plugins.withId("com.android.application") { forceCompileSdk36() }
+          }
+          """
+              else:
+                  source += """
+
+          // CI_ENFORCE_COMPILE_SDK_36
+          subprojects { targetProject ->
+              def forceCompileSdk36 = {
+                  def ext = targetProject.extensions.findByName("android")
+                  if (ext == null) throw new GradleException("Android extension missing: ${targetProject.path}")
+                  def setter = ext.class.methods.find {
+                      (it.name == "setCompileSdk" || it.name == "setCompileSdkVersion" ||
+                          it.name == "compileSdkVersion") && it.parameterCount == 1
+                  }
+                  if (setter == null) throw new GradleException("compileSdk setter missing: ${targetProject.path}")
+                  setter.invoke(ext, 36)
+                  println("COMPILE_SDK_36_APPLIED: ${targetProject.path}")
+              }
+              targetProject.plugins.withId("com.android.library") { forceCompileSdk36() }
+              targetProject.plugins.withId("com.android.application") { forceCompileSdk36() }
+          }
+          """
+              gradle_file.write_text(source)
+          print(f"Patched {gradle_file}")
+          PY
+
+      - name: Install dependencies
+        run: flutter pub get
+
+      - name: Analyze Dart code
+        run: flutter analyze lib --no-fatal-infos
+
+      - name: Build release APK
+        run: flutter build apk --release
+
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: kisisel-asistan-release-apk
+          path: build/app/outputs/flutter-apk/app-release.apk
+          if-no-files-found: error
+          retention-days: 14
