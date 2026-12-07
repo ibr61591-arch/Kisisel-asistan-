@@ -147,6 +147,38 @@ jobs:
       - name: Install dependencies
         run: flutter pub get
 
+      - name: Force Android plugin modules to compileSdk 36
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import json
+          import re
+          from pathlib import Path
+
+          metadata = Path(".flutter-plugins-dependencies")
+          if not metadata.exists():
+              raise SystemExit("Flutter plugin metadata file is missing")
+          data = json.loads(metadata.read_text())
+          changed = []
+          for plugin in data.get("plugins", {}).get("android", []):
+              root = Path(plugin["path"]) / "android"
+              for gradle_file in (root / "build.gradle", root / "build.gradle.kts"):
+                  if not gradle_file.exists():
+                      continue
+                  source = gradle_file.read_text()
+                  updated = re.sub(
+                      r"(?m)^(\s*compileSdk(?:Version)?\s*(?:=\s*)?)\d+",
+                      lambda m: m.group(1) + "36",
+                      source,
+                  )
+                  if updated != source:
+                      gradle_file.write_text(updated)
+                      changed.append(str(gradle_file))
+          print("Plugin Gradle files updated to compileSdk 36:")
+          print("\n".join(changed) if changed else "No explicit compileSdk values needed changing")
+          PY
+
       - name: Analyze Dart code
         run: flutter analyze lib --no-fatal-infos
 
