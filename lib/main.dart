@@ -1868,7 +1868,7 @@ class _AsistanEkraniState extends State<AsistanEkrani> {
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(
-        title: const Row(
+        title: Row(
           children: [
             ClipOval(
               child: Image.asset(
