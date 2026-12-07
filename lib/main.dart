@@ -105,7 +105,7 @@ class _AsistanEkraniState extends State<AsistanEkrani> {
   List<String> _notes = [];
   List<String> _memories = [];
   bool _appUpdateLoading = false;
-  static const String _appVersion = '2.6.0';
+  static const String _appVersion = '2.6.1';
   static final Uri _latestReleaseUri = Uri.https('api.github.com', '/repos/ibr61591-arch/Kisisel-asistan-/releases/latest');
   double _speechRate = 0.52;
 
@@ -1069,93 +1069,64 @@ class _AsistanEkraniState extends State<AsistanEkrani> {
     Content content,
     void Function(String partialText) onChunk,
   ) async {
-    if (_apiKey.trim().isEmpty) {
+    final apiKey = _apiKey.trim();
+    final modelName = _model.trim();
+
+    if (apiKey.isEmpty) {
       return 'Önce Ayarlar bölümünden Gemini API anahtarını eklemelisin.';
     }
-
-    final candidates = <String>{
-      _model.trim(),
-      'gemini-3.8-flash',
-      'gemini-3.5-flash-lite',
-    }.toList();
-
-    String lastError = '';
-
-    for (final modelName in candidates) {
-      if (_cancelRequested) return 'İstek iptal edildi.';
-
-      for (final useSearch in [true, false]) {
-        if (_cancelRequested) return 'İstek iptal edildi.';
-
-        try {
-          final ai = GenerativeModel(
-            model: modelName,
-            apiKey: _apiKey.trim(),
-          );
-
-          final buffer = StringBuffer();
-          final stream = ai
-              .generateContentStream([content])
-              .timeout(const Duration(seconds: 90));
-
-          await for (final chunk in stream) {
-            if (_cancelRequested) {
-              return buffer.isNotEmpty
-                  ? buffer.toString()
-                  : 'İstek iptal edildi.';
-            }
-
-            final part = chunk.text;
-            if (part != null && part.isNotEmpty) {
-              buffer.write(part);
-              onChunk(buffer.toString());
-            }
-          }
-
-          final answer = buffer.toString().trim();
-          if (answer.isNotEmpty) {
-            return answer;
-          }
-        } catch (e) {
-          final error = e.toString().toLowerCase();
-          lastError = e.toString();
-
-          if (e is SocketException ||
-              error.contains('failed host lookup') ||
-              error.contains('no address associated with hostname') ||
-              error.contains('network is unreachable')) {
-            return 'İnternet bağlantısı kurulamadı. Wi-Fi veya mobil veriyi kontrol et; uçak modunu kapat ve Android Özel DNS ayarını Otomatik yap. Bağlantı gelince tekrar dene.';
-          }
-
-          if (useSearch &&
-              (error.contains('tool') ||
-                  error.contains('search') ||
-                  error.contains('grounding') ||
-                  error.contains('not supported'))) {
-            continue;
-          }
-
-          final shouldSwitchModel = error.contains('429') ||
-              error.contains('quota') ||
-              error.contains('resource_exhausted') ||
-              error.contains('not found') ||
-              error.contains('404') ||
-              error.contains('503') ||
-              error.contains('500') ||
-              error.contains('high demand') ||
-              error.contains('overloaded') ||
-              error.contains('unavailable');
-
-          if (shouldSwitchModel) {
-            break;
-          }
-
-          return 'Gemini API hatası: $e';
-        }
-      }
+    if (modelName.isEmpty) {
+      return 'Gemini model adı boş. Ayarlar bölümünden geçerli bir model seç.';
     }
 
-    return 'Tüm modeller şu anda yoğun veya kotası dolu. Lütfen biraz sonra tekrar dene.\n($lastError)';
+    try {
+      final ai = GenerativeModel(
+        model: modelName,
+        apiKey: apiKey,
+      );
+
+      final buffer = StringBuffer();
+      final stream = ai
+          .generateContentStream([content])
+          .timeout(const Duration(seconds: 90));
+
+      await for (final chunk in stream) {
+        if (_cancelRequested) {
+          return buffer.isNotEmpty ? buffer.toString() : 'İstek iptal edildi.';
+        }
+        final part = chunk.text;
+        if (part != null && part.isNotEmpty) {
+          buffer.write(part);
+          onChunk(buffer.toString());
+        }
+      }
+
+      final answer = buffer.toString().trim();
+      if (answer.isNotEmpty) return answer;
+      return 'Gemini boş yanıt verdi. Bir kez daha deneyebilirsin.';
+    } on SocketException catch (e) {
+      return 'Telefon Gemini sunucusuna ağ bağlantısı kuramadı. Hata: ${e.message}. Uygulamanın internet izni ve telefonun ağ bağlantısı kontrol edilmeli.';
+    } on TimeoutException {
+      return 'Gemini isteği zaman aşımına uğradı. İnternet bağlantısını kontrol edip tekrar dene.';
+    } catch (e) {
+      final error = e.toString().toLowerCase();
+      if (error.contains('failed host lookup') ||
+          error.contains('no address associated with hostname')) {
+        return 'Gemini sunucusunun adresi çözümlenemedi (DNS). Uygulama internet iznini ve telefonun DNS bağlantısını kontrol et.';
+      }
+      if (error.contains('401') || error.contains('403') ||
+          error.contains('api key') || error.contains('permission denied')) {
+        return 'Gemini API anahtarı veya erişim yetkisi reddedildi. Ayarlardaki API anahtarını kontrol et. Ayrıntı: $e';
+      }
+      if (error.contains('404') || error.contains('not found')) {
+        return 'Gemini model adı bulunamadı: $modelName. Ayarlar bölümündeki model adını kontrol et. Ayrıntı: $e';
+      }
+      if (error.contains('429') || error.contains('quota') ||
+          error.contains('resource_exhausted')) {
+        return 'Gemini kullanım kotası dolmuş veya istek sınırına ulaşılmış. Bir süre sonra tekrar dene. Ayrıntı: $e';
+      }
+      return 'Gemini API hatası: $e';
+    }
   }
   void _cancelLoading() {
     if (!_loading) return;
