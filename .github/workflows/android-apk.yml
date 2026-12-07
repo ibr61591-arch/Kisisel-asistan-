@@ -94,69 +94,18 @@ jobs:
           set -euo pipefail
           python3 - <<'PY'
           from pathlib import Path
-
-          candidates = [Path("android/build.gradle.kts"), Path("android/build.gradle")]
-          gradle_file = next((p for p in candidates if p.exists()), None)
-          if gradle_file is None:
-              raise SystemExit("Android root Gradle file not found")
-
-          source = gradle_file.read_text()
-          marker = "// CI_ENFORCE_COMPILE_SDK_36"
-          if marker not in source:
-              if gradle_file.suffix == ".kts":
-                  source += """
-
-          // CI_ENFORCE_COMPILE_SDK_36
-          subprojects {
-              val targetProject = this
-              fun forceCompileSdk36() {
-                  val ext = targetProject.extensions.findByName("android")
-                      ?: throw GradleException("Android extension missing: ${targetProject.path}")
-                  val setters = ext.javaClass.methods.filter {
-                      it.parameterCount == 1 &&
-                          (it.name == "setCompileSdk" || it.name == "setCompileSdkVersion" ||
-                              it.name == "compileSdkVersion")
-                  }.sortedBy { if (it.name == "setCompileSdk") 0 else 1 }
-                  val setter = setters.firstOrNull()
-                      ?: throw GradleException("compileSdk setter missing: ${targetProject.path}")
-                  val parameterType = setter.parameterTypes[0]
-                  val value: Any = when (parameterType) {
-                      String::class.java -> "36"
-                      java.lang.Integer.TYPE, java.lang.Integer::class.java -> 36
-                      else -> throw GradleException("Unsupported compileSdk setter type: $parameterType")
-                  }
-                  setter.invoke(ext, value)
-                  println("COMPILE_SDK_36_APPLIED: ${targetProject.path}")
-              }
-              plugins.withId("com.android.library") { forceCompileSdk36() }
-              plugins.withId("com.android.application") { forceCompileSdk36() }
-          }
-          """
-              else:
-                  source += """
-
-          // CI_ENFORCE_COMPILE_SDK_36
-          subprojects { targetProject ->
-              def forceCompileSdk36 = {
-                  def ext = targetProject.extensions.findByName("android")
-                  if (ext == null) throw new GradleException("Android extension missing: ${targetProject.path}")
-                  def setters = ext.class.methods.findAll {
-                      (it.name == "setCompileSdk" || it.name == "setCompileSdkVersion" ||
-                          it.name == "compileSdkVersion") && it.parameterCount == 1
-                  }.sort { a, b -> (a.name == "setCompileSdk" ? 0 : 1) <=> (b.name == "setCompileSdk" ? 0 : 1) }
-                  def setter = setters ? setters[0] : null
-                  if (setter == null) throw new GradleException("compileSdk setter missing: ${targetProject.path}")
-                  def parameterType = setter.parameterTypes[0]
-                  def value = (parameterType == String) ? "36" : 36
-                  setter.invoke(ext, value)
-                  println("COMPILE_SDK_36_APPLIED: ${targetProject.path}")
-              }
-              targetProject.plugins.withId("com.android.library") { forceCompileSdk36() }
-              targetProject.plugins.withId("com.android.application") { forceCompileSdk36() }
-          }
-          """
-              gradle_file.write_text(source)
-          print(f"Patched {gradle_file}")
+          p = Path("android/app/src/main/AndroidManifest.xml")
+          s = p.read_text()
+          permissions = [
+              '<uses-permission android:name="android.permission.INTERNET"/>',
+              '<uses-permission android:name="android.permission.ACCESS_NETWORK_STATE"/>',
+              '<uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES"/>',
+          ]
+          for permission in permissions:
+              if permission not in s:
+                  s = s.replace("<application", permission + "\\n    <application", 1)
+          p.write_text(s)
+          print("Internet, network-state and APK installation permissions added")
           PY
 
       - name: Install dependencies
@@ -211,8 +160,8 @@ jobs:
         if: github.ref == 'refs/heads/main'
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v2.6.0
-          name: Kişisel AI Asistan 2.6.0
+          tag_name: v2.6.1
+          name: Kişisel AI Asistan 2.6.1
           target_commitish: main
           files: build/app/outputs/flutter-apk/app-release.apk
           overwrite_files: true
