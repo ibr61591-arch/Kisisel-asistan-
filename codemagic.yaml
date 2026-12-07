@@ -148,9 +148,11 @@ workflows:
         script: |
           python3 - <<'PY'
           from pathlib import Path
+          import os
           import re
 
-          cache = Path.home() / ".pub-cache" / "hosted" / "pub.dev"
+          pub_cache = Path(os.environ.get("PUB_CACHE", str(Path.home() / ".pub-cache")))
+          cache = pub_cache / "hosted" / "pub.dev"
           if not cache.exists():
               raise SystemExit("Pub cache bulunamadi: " + str(cache))
 
