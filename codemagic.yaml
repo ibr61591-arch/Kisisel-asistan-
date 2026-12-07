@@ -16,65 +16,43 @@ workflows:
 
       - name: Android SDK 36 derleme ayarini yap
         script: |
-          # file_picker ve flutter_plugin_android_lifecycle icin API 36 gerekir.
-          yes | sdkmanager "platforms;android-36"
-
-          python3 - <<'PY'
+          set -e
+          sdkmanager "platforms;android-36"
+          python3 - <<'PYCODE'
           from pathlib import Path
           import re
 
           app_dir = Path("android/app")
-          gradle_files = [
-              app_dir / "build.gradle.kts",
-              app_dir / "build.gradle",
-          ]
+          candidates = [app_dir / "build.gradle.kts", app_dir / "build.gradle"]
+          gradle_file = next((p for p in candidates if p.exists()), None)
+          if gradle_file is None:
+              raise SystemExit("HATA: android/app/build.gradle(.kts) bulunamadi")
 
-          updated = False
-          for path in gradle_files:
-              if not path.exists():
-                  continue
+          source = gradle_file.read_text()
+          if gradle_file.suffix == ".kts":
+              pattern = r"(?m)^([ \t]*)compileSdk\s*=\s*[^\r\n]+"
+              replacement = r"\g<1>compileSdk = 36"
+          else:
+              pattern = r"(?m)^([ \t]*)compileSdkVersion\s+[^\r\n]+|^([ \t]*)compileSdk\s+[^=\r\n][^\r\n]*"
+              replacement = lambda m: (m.group(1) or m.group(2)) + "compileSdkVersion 36"
 
-              content = path.read_text()
-              if path.name.endswith(".kts"):
-                  content, count = re.subn(
-                      r"compileSdk\s*=\s*[^\n]+",
-                      "compileSdk = 36",
-                      content,
-                      count=1,
-                  )
-                  if count == 0:
-                      content = content.replace(
-                          "android {",
-                          "android {\n    compileSdk = 36",
-                          1,
-                      )
+          updated, count = re.subn(pattern, replacement, source, count=1)
+          if count == 0:
+              # No explicit compileSdk line: insert one directly inside android {}.
+              if gradle_file.suffix == ".kts":
+                  updated, count = re.subn(r"android\s*\{", "android {\n    compileSdk = 36", source, count=1)
               else:
-                  content, count = re.subn(
-                      r"compileSdkVersion\s+[^\n]+",
-                      "compileSdkVersion 36",
-                      content,
-                      count=1,
-                  )
-                  if count == 0:
-                      content, count = re.subn(
-                          r"compileSdk\s+[^\n]+",
-                          "compileSdk 36",
-                          content,
-                          count=1,
-                      )
-                      if count == 0:
-                          content = content.replace(
-                              "android {",
-                              "android {\n    compileSdkVersion 36",
-                              1,
-                          )
-
-              path.write_text(content)
-              updated = True
-
-          if not updated:
-              raise SystemExit("android/app/build.gradle dosyasi bulunamadi")
-          PY
+                  updated, count = re.subn(r"android\s*\{", "android {\n    compileSdkVersion 36", source, count=1)
+          if count == 0:
+              raise SystemExit("HATA: android {} blogu bulunamadi")
+          gradle_file.write_text(updated)
+          print("GUNCELLENEN DOSYA:", gradle_file)
+          for line in updated.splitlines():
+              if "compileSdk" in line:
+                  print("DERLEME AYARI:", line.strip())
+          if not re.search(r"compileSdk(?:Version)?\s*(?:=\s*)?36\b", updated):
+              raise SystemExit("HATA: compileSdk 36 dogrulanamadi")
+          PYCODE
 
       - name: Firebase dosyasini hazirla
         script: |
@@ -149,6 +127,8 @@ workflows:
 
       - name: Release APK olustur
         script: |
+          echo "Android app compileSdk ayari:"
+          grep -nE 'compileSdk(Version)?' android/app/build.gradle* || true
           flutter build apk --release
 
     artifacts:

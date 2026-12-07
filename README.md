@@ -39,3 +39,9 @@ Codemagic iş akışı Android projesini oluşturduktan sonra Android SDK 36'yı
 ve `android/app` derleme ayarını API 36 olarak günceller. Bu, `file_picker`
 bağımlılığının `flutter_plugin_android_lifecycle` üzerinden istediği minimum
 compile SDK gereksinimini karşılamak içindir.
+
+
+## v2.3 - Android SDK 36 derleme düzeltmesi
+Codemagic iş akışı Android uygulama Gradle dosyasındaki `compileSdk` değerini
+API 36 olarak zorunlu biçimde günceller ve derleme öncesinde değeri günlükte gösterir.
+Bu değişiklik `targetSdk` ve `minSdk` değerlerini değiştirmez.
