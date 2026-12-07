@@ -6,7 +6,7 @@ Flutter tabanlı Android kişisel asistan uygulaması. Mevcut Gemini sohbet alty
 - Google Gemini ile sohbet
 - Groq üzerinden OpenAI GPT-OSS 20B ile alternatif sohbet (ücretsiz katman, kullanım limitleri geçerlidir)
 - Güncel bilgi ve haberler için DuckDuckGo web araması (`/ara sorgu`)
-- Open-Meteo üzerinden canlı hava durumu (`/hava şehir`; şehir yazılmazsa Kayseri)
+- Open-Meteo üzerinden canlı hava durumu (`/hava şehir`; şehir yazılmazsa Kahramanmaraş)
 - Yerel not defteri (`/not not metni`, `/notlar`, ayrıca “Bunu not al ...”)
 - PDF, TXT, CSV, Markdown ve JSON dosyalarını Gemini ile inceleme
 - Fotoğraf analizi, Türkçe sesli giriş ve sesli yanıt
@@ -23,7 +23,7 @@ Groq GPT-OSS 20B erişimi ücretsiz kullanım katmanında sunulabilir; hız ve g
 
 ## Canlı internet ve hava durumu
 - `/ara Türkiye gündemi` gibi bir komutla web araması başlatılabilir. Güncel haber, fiyat, kur ve benzeri ifadeler otomatik olarak arama tetikler.
-- `/hava Kayseri` gibi bir komutla güncel hava verisi alınır. Hava durumu Open-Meteo servisinden, web araması DuckDuckGo HTML sonuçlarından alınır. Üçüncü taraf servislerin erişilebilirliği ve sonuçları değişebilir.
+- `/hava Kahramanmaraş` gibi bir komutla güncel hava verisi alınır. Hava durumu Open-Meteo servisinden, web araması DuckDuckGo HTML sonuçlarından alınır. Üçüncü taraf servislerin erişilebilirliği ve sonuçları değişebilir.
 
 ## Notlar
 - `/not Dişçi randevusunu ara` not kaydeder.
