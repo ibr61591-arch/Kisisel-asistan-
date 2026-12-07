@@ -117,7 +117,7 @@ class _AsistanEkraniState extends State<AsistanEkrani> {
   List<String> _quickPrompts = [
     '/ara Güncel altın ve dolar fiyatları',
     '/ara Bugün Türkiye gündeminde neler var?',
-    '/hava Kayseri',
+    '/hava Kahramanmaraş',
     '/notlar',
     'Bana pratik bir akşam yemeği öner',
     'Bu metni özetle',
@@ -907,7 +907,7 @@ class _AsistanEkraniState extends State<AsistanEkrani> {
 
   Future<String> _fetchWeather(String city) async {
     try {
-      final place = city.trim().isEmpty ? 'Kayseri' : city.trim();
+      final place = city.trim().isEmpty ? 'Kahramanmaraş' : city.trim();
       final geo = await http.get(Uri.https('geocoding-api.open-meteo.com', '/v1/search', {
         'name': place, 'count': '1', 'language': 'tr', 'format': 'json'
       })).timeout(const Duration(seconds: 12));
@@ -2033,7 +2033,7 @@ class _AsistanEkraniState extends State<AsistanEkrani> {
               scrollDirection: Axis.horizontal,
               padding: const EdgeInsets.symmetric(horizontal: 10),
               children: [
-                ActionChip(label: const Text('Hava durumu'), onPressed: _loading ? null : () => _send('/hava Kayseri')),
+                ActionChip(label: const Text('Hava durumu'), onPressed: _loading ? null : () => _send('/hava Kahramanmaraş')),
                 const SizedBox(width: 6),
                 ActionChip(label: const Text('Güncel ara'), onPressed: _loading ? null : () => _send('/ara Türkiye güncel haberler')),
                 const SizedBox(width: 6),
