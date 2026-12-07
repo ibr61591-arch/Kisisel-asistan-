@@ -53,7 +53,10 @@ jobs:
             exit 1
           fi
           echo "Using sdkmanager: $SDKMANAGER"
+          # sdkmanager closes stdin after accepting licenses; avoid treating yes SIGPIPE as a CI failure.
+          set +o pipefail
           yes | "$SDKMANAGER" --sdk_root="$SDK_ROOT" --licenses >/dev/null
+          set -o pipefail
           "$SDKMANAGER" --sdk_root="$SDK_ROOT" --install "platforms;android-36" "build-tools;36.0.0" "platform-tools"
           echo "ANDROID_SDK_ROOT=$SDK_ROOT" >> "$GITHUB_ENV"
           echo "ANDROID_HOME=$SDK_ROOT" >> "$GITHUB_ENV"
