@@ -96,7 +96,7 @@ class _AsistanEkraniState extends State<AsistanEkrani> {
   String _provider = 'gemini';
   String _groqModel = 'openai/gpt-oss-20b';
   String _githubToken = '';
-  String _model = 'gemini-2.5-flash';
+  String _model = 'gemini-3.5-flash-lite';
   List<String> _notes = [];
   double _speechRate = 0.52;
 
@@ -463,7 +463,7 @@ class _AsistanEkraniState extends State<AsistanEkrani> {
                       final newGroqKey = groqKey.text.trim();
                       final newGh = ghToken.text.trim();
                       final newModel = model.text.trim().isEmpty
-                          ? 'gemini-2.5-flash'
+                          ? 'gemini-3.5-flash-lite'
                           : model.text.trim();
                       final newPrompt = prompt.text.trim().isEmpty
                           ? _systemPrompt
@@ -890,9 +890,8 @@ class _AsistanEkraniState extends State<AsistanEkrani> {
 
     final candidates = <String>{
       _model.trim(),
-      'gemini-2.5-flash',
-      'gemini-2.5-flash-lite',
-      'gemini-2.0-flash',
+      'gemini-3.8-flash',
+      'gemini-3.5-flash-lite',
     }.toList();
 
     String lastError = '';
