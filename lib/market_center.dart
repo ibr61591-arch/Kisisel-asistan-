@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
+import 'package:url_launcher/url_launcher.dart';
 
 const _marketGold = Color(0xFFD4AF37);
 const _marketBg = Color(0xFF10110F);
@@ -298,7 +299,21 @@ class _MarketCenterPageState extends State<MarketCenterPage> {
                   SizedBox(height: 6),
                   Text('Hisse senedi ve borsa endeksi verileri bu ücretsiz sürümde henüz bağlı değildir.', style: TextStyle(color: Colors.orangeAccent, fontSize: 12, height: 1.5)),
                   SizedBox(height: 6),
-                  Text('Kripto verisi: Data provided by CoinGecko', style: TextStyle(color: _marketGold, fontSize: 12, fontWeight: FontWeight.w600)),
+                  InkWell(
+                    onTap: () => launchUrl(
+                      Uri.parse('https://www.coingecko.com/en/api'),
+                      mode: LaunchMode.externalApplication,
+                    ),
+                    child: const Text(
+                      'Kripto verisi: Data provided by CoinGecko ↗',
+                      style: TextStyle(
+                        color: _marketGold,
+                        fontSize: 12,
+                        fontWeight: FontWeight.w600,
+                        decoration: TextDecoration.underline,
+                      ),
+                    ),
+                  ),
                 ],
               ),
             ),
