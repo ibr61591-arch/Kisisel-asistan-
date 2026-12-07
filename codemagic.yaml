@@ -163,8 +163,8 @@ workflows:
               # Plugin files may use a literal SDK, flutter.compileSdkVersion,
               # or the older compileSdkVersion syntax. Replace the whole setting.
               updated = re.sub(
-                  r"(?m)^([ \\t]*)compileSdk(?:Version)?[ \\t]*(?:=[ \\t]*)?[^\\r\\n]+$",
-                  r"\\g<1>compileSdk = 36",
+                  r"(?m)^([ \t]*)compileSdk(?:Version)?[ \t]*(?:=[ \t]*)?[^\r\n]+$",
+                  r"\g<1>compileSdk = 36",
                   source,
               )
               if updated != source:
