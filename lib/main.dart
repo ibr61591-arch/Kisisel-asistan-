@@ -371,7 +371,7 @@ class _AsistanEkraniState extends State<AsistanEkrani> {
           savedImageCharacters + imageData.length <= 3000000;
 
       if (keepImage) {
-        savedImageCharacters += imageData!.length;
+        savedImageCharacters += imageData.length;
       }
 
       return {
@@ -379,7 +379,7 @@ class _AsistanEkraniState extends State<AsistanEkrani> {
         'text': message['text'] ?? '',
         if (message['fileName'] != null) 'fileName': message['fileName']!,
         if (message['fileMime'] != null) 'fileMime': message['fileMime']!,
-        if (keepImage) 'image': imageData!,
+        if (keepImage) 'image': imageData,
         if (keepImage && message['mime'] != null) 'mime': message['mime']!,
       };
     }).toList();
