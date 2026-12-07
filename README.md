@@ -32,3 +32,10 @@ Groq GPT-OSS 20B erişimi ücretsiz kullanım katmanında sunulabilir; hız ve g
 
 ## APK derleme
 GitHub deposuna bu klasörün içeriğini yükleyin. Codemagic'te `android-apk-workflow` iş akışını başlatın. Başarılı derlemeden sonra `app-release.apk` dosyasını indirin.
+
+
+## Android derleme notu (v2.2)
+Codemagic iş akışı Android projesini oluşturduktan sonra Android SDK 36'yı kurar
+ve `android/app` derleme ayarını API 36 olarak günceller. Bu, `file_picker`
+bağımlılığının `flutter_plugin_android_lifecycle` üzerinden istediği minimum
+compile SDK gereksinimini karşılamak içindir.
