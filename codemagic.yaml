@@ -158,13 +158,13 @@ workflows:
           for gradle in cache.glob("*/android/build.gradle*"):
               source = gradle.read_text()
               updated = re.sub(
-                  r"(?m)^(\\s*compileSdk\\s*=\\s*)(?:[0-9]+)\\b",
-                  r"\\g<1>36",
+                  r"(?m)^([ ]*compileSdk[ ]*=[ ]*)([0-9]+)\b",
+                  r"\g<1>36",
                   source,
               )
               updated = re.sub(
-                  r"(?m)^(\\s*compileSdkVersion\\s+)(?:[0-9]+)\\b",
-                  r"\\g<1>36",
+                  r"(?m)^([ ]*compileSdkVersion[ ]+)([0-9]+)\b",
+                  r"\g<1>36",
                   updated,
               )
               if updated != source:
