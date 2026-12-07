@@ -144,6 +144,45 @@ workflows:
         script: |
           flutter pub get
 
+      - name: Android eklentilerinin compileSdk ayarini zorla 36 yap
+        script: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import os
+          import re
+
+          pub_cache = Path(os.environ.get("PUB_CACHE", str(Path.home() / ".pub-cache")))
+          cache = pub_cache / "hosted" / "pub.dev"
+          if not cache.exists():
+              raise SystemExit("Pub cache bulunamadi: " + str(cache))
+
+          changed = []
+          found = []
+          for gradle in cache.glob("*/android/build.gradle*"):
+              if "file_picker-" in str(gradle):
+                  found.append(str(gradle))
+              source = gradle.read_text()
+              # Plugin files may use a literal SDK, flutter.compileSdkVersion,
+              # or the older compileSdkVersion syntax. Replace the whole setting.
+              updated = re.sub(
+                  r"(?m)^([ \t]*)compileSdk(?:Version)?[ \t]*(?:=[ \t]*)?[^\r\n]+$",
+                  r"\g<1>compileSdk = 36",
+                  source,
+              )
+              if updated != source:
+                  gradle.write_text(updated)
+                  changed.append(str(gradle))
+
+          print("file_picker Gradle dosyalari:", found)
+          print("compileSdk 36 uygulanan eklentiler:")
+          for item in changed:
+              print(" -", item)
+          if not found:
+              raise SystemExit("file_picker Gradle dosyasi pub cache icinde bulunamadi")
+          if not any("file_picker-" in item for item in changed):
+              raise SystemExit("file_picker compileSdk satiri degistirilemedi")
+          PY
+
       - name: Kod analizini calistir
         script: |
           flutter analyze lib --no-fatal-infos

@@ -1,5 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io';
+import 'dart:math' as math;
 import 'package:http/http.dart' as http;
 
 import 'package:flutter/material.dart';
@@ -10,6 +12,7 @@ import 'package:speech_to_text/speech_to_text.dart' as stt;
 import 'package:flutter_tts/flutter_tts.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:file_picker/file_picker.dart';
+import 'market_center.dart';
 
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
@@ -70,7 +73,8 @@ class AsistanEkrani extends StatefulWidget {
   State<AsistanEkrani> createState() => _AsistanEkraniState();
 }
 
-class _AsistanEkraniState extends State<AsistanEkrani> {
+class _AsistanEkraniState extends State<AsistanEkrani>
+    with SingleTickerProviderStateMixin {
   static const String _repoOwner = 'ibr61591-arch';
   static const String _repoName = 'Kisisel-asistan-';
   static const String _codeFilePath = 'lib/main.dart';
@@ -97,6 +101,10 @@ class _AsistanEkraniState extends State<AsistanEkrani> {
   String _groqModel = 'openai/gpt-oss-20b';
   String _githubToken = '';
   String _model = 'gemini-2.5-flash';
+  String _profileName = 'Kullanıcı';
+  String _profileEmail = '';
+  String _profileBio = '';
+  String _profilePhotoPath = '';
   List<String> _notes = [];
   double _speechRate = 0.52;
 
@@ -119,10 +127,15 @@ class _AsistanEkraniState extends State<AsistanEkrani> {
   bool _listening = false;
   bool _speaking = false;
   bool _voiceReply = true;
+  late final AnimationController _voicePulse;
 
   @override
   void initState() {
     super.initState();
+    _voicePulse = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 850),
+    )..repeat(reverse: true);
     _initTts();
     _load();
   }
@@ -290,6 +303,10 @@ class _AsistanEkraniState extends State<AsistanEkrani> {
       _notes = prefs.getStringList('assistant_notes') ?? [];
       _githubToken = prefs.getString('github_token') ?? '';
       _model = prefs.getString('gemini_model') ?? 'gemini-2.5-flash';
+      _profileName = prefs.getString('profile_name') ?? 'Kullanıcı';
+      _profileEmail = prefs.getString('profile_email') ?? '';
+      _profileBio = prefs.getString('profile_bio') ?? '';
+      _profilePhotoPath = prefs.getString('profile_photo_path') ?? '';
       _systemPrompt = prefs.getString('system_prompt') ?? _systemPrompt;
       _voiceReply = prefs.getBool('voice_reply') ?? true;
       _speechRate = prefs.getDouble('speech_rate') ?? 0.52;
@@ -341,6 +358,133 @@ class _AsistanEkraniState extends State<AsistanEkrani> {
 
     await prefs.setString('chat_history', jsonEncode(history));
   }
+  Future<void> _showProfile() async {
+    final name = TextEditingController(text: _profileName);
+    final email = TextEditingController(text: _profileEmail);
+    final bio = TextEditingController(text: _profileBio);
+    String photoPath = _profilePhotoPath;
+
+    try {
+      await showDialog<void>(
+        context: context,
+        builder: (dialogContext) => StatefulBuilder(
+          builder: (dialogContext, setDialogState) => AlertDialog(
+            backgroundColor: panel,
+            title: const Text('Profil hesabım'),
+            content: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Stack(
+                    alignment: Alignment.bottomRight,
+                    children: [
+                      CircleAvatar(
+                        radius: 46,
+                        backgroundColor: const Color(0xFF493A18),
+                        backgroundImage: photoPath.isNotEmpty && File(photoPath).existsSync()
+                            ? FileImage(File(photoPath))
+                            : null,
+                        child: photoPath.isEmpty || !File(photoPath).existsSync()
+                            ? const Icon(Icons.person, size: 48, color: gold)
+                            : null,
+                      ),
+                      IconButton.filled(
+                        tooltip: 'Fotoğraf seç',
+                        onPressed: () async {
+                          final picked = await _picker.pickImage(
+                            source: ImageSource.gallery,
+                            imageQuality: 85,
+                            maxWidth: 900,
+                          );
+                          if (picked != null) {
+                            setDialogState(() => photoPath = picked.path);
+                          }
+                        },
+                        icon: const Icon(Icons.camera_alt, size: 18),
+                        style: IconButton.styleFrom(
+                          backgroundColor: gold,
+                          foregroundColor: Colors.black,
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 20),
+                  TextField(
+                    controller: name,
+                    textCapitalization: TextCapitalization.words,
+                    decoration: const InputDecoration(
+                      labelText: 'Ad / Görünen ad',
+                      prefixIcon: Icon(Icons.person_outline),
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  TextField(
+                    controller: email,
+                    keyboardType: TextInputType.emailAddress,
+                    decoration: const InputDecoration(
+                      labelText: 'E-posta (isteğe bağlı)',
+                      prefixIcon: Icon(Icons.mail_outline),
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  TextField(
+                    controller: bio,
+                    maxLines: 3,
+                    maxLength: 120,
+                    decoration: const InputDecoration(
+                      labelText: 'Hakkımda',
+                      prefixIcon: Icon(Icons.notes),
+                    ),
+                  ),
+                  const SizedBox(height: 4),
+                  Text(
+                    'Bu profil şimdilik yalnızca bu cihazda saklanır. Çevrim içi giriş veya hesap eşitlemesi yapmaz.',
+                    style: TextStyle(color: Colors.grey.shade500, fontSize: 11),
+                  ),
+                ],
+              ),
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(dialogContext),
+                child: const Text('Vazgeç'),
+              ),
+              FilledButton(
+                style: FilledButton.styleFrom(
+                  backgroundColor: gold,
+                  foregroundColor: Colors.black,
+                ),
+                onPressed: () async {
+                  final prefs = await SharedPreferences.getInstance();
+                  final savedName = name.text.trim().isEmpty
+                      ? 'Kullanıcı'
+                      : name.text.trim();
+                  await prefs.setString('profile_name', savedName);
+                  await prefs.setString('profile_email', email.text.trim());
+                  await prefs.setString('profile_bio', bio.text.trim());
+                  await prefs.setString('profile_photo_path', photoPath);
+                  if (!mounted) return;
+                  setState(() {
+                    _profileName = savedName;
+                    _profileEmail = email.text.trim();
+                    _profileBio = bio.text.trim();
+                    _profilePhotoPath = photoPath;
+                  });
+                  if (dialogContext.mounted) Navigator.pop(dialogContext);
+                },
+                child: const Text('Profili kaydet'),
+              ),
+            ],
+          ),
+        ),
+      );
+    } finally {
+      name.dispose();
+      email.dispose();
+      bio.dispose();
+    }
+  }
+
   Future<void> _settings() async {
     final key = TextEditingController(text: _apiKey);
     final groqKey = TextEditingController(text: _groqApiKey);
@@ -604,7 +748,7 @@ class _AsistanEkraniState extends State<AsistanEkrani> {
 
     try {
       final apiUri = Uri.https(
-        'https://github.com',
+        'api.github.com',
         '/repos/$_repoOwner/$_repoName/contents/$_codeFilePath',
       );
 
@@ -1531,6 +1675,7 @@ class _AsistanEkraniState extends State<AsistanEkrani> {
   void dispose() {
     _input.dispose();
     _scroll.dispose();
+    _voicePulse.dispose();
     unawaited(_speech.stop());
     unawaited(_tts.stop());
     super.dispose();
@@ -1686,6 +1831,88 @@ class _AsistanEkraniState extends State<AsistanEkrani> {
     );
   }
 
+  Widget _buildActivityIndicator() {
+    final isActive = _speaking || _listening || _loading || _selfCoding;
+    final color = _listening ? Colors.redAccent : gold;
+    final label = _speaking
+        ? 'Asistan konuşuyor'
+        : _listening
+            ? 'Seni dinliyorum'
+            : _selfCoding
+                ? 'Kod üzerinde çalışıyor'
+                : _loading
+                    ? 'Yanıt hazırlanıyor'
+                    : 'Hazır';
+
+    return AnimatedBuilder(
+      animation: _voicePulse,
+      builder: (context, child) {
+        final phase = _voicePulse.value * math.pi * 2;
+        return AnimatedContainer(
+          duration: const Duration(milliseconds: 220),
+          margin: const EdgeInsets.fromLTRB(12, 8, 12, 2),
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+          decoration: BoxDecoration(
+            color: panel,
+            borderRadius: BorderRadius.circular(16),
+            border: Border.all(color: color.withValues(alpha: isActive ? 0.55 : 0.22)),
+            boxShadow: isActive
+                ? [BoxShadow(color: color.withValues(alpha: 0.12 + _voicePulse.value * 0.12), blurRadius: 16, spreadRadius: 1)]
+                : const [],
+          ),
+          child: Row(
+            children: [
+              Icon(
+                _speaking ? Icons.graphic_eq : _listening ? Icons.mic : Icons.auto_awesome,
+                color: color,
+                size: 20,
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Text(
+                  label,
+                  style: TextStyle(color: Colors.white.withValues(alpha: 0.9), fontSize: 12, fontWeight: FontWeight.w600),
+                ),
+              ),
+              SizedBox(
+                width: 66,
+                height: 25,
+                child: Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+                  crossAxisAlignment: CrossAxisAlignment.center,
+                  children: List.generate(7, (i) {
+                    final wave = (math.sin(phase + i * 0.72).abs());
+                    final height = isActive ? 5.0 + wave * 18.0 : 4.0;
+                    return AnimatedContainer(
+                      duration: const Duration(milliseconds: 100),
+                      width: 4,
+                      height: height,
+                      decoration: BoxDecoration(
+                        color: color.withValues(alpha: isActive ? 0.65 + wave * 0.35 : 0.35),
+                        borderRadius: BorderRadius.circular(8),
+                      ),
+                    );
+                  }),
+                ),
+              ),
+              if (_speaking) ...[
+                const SizedBox(width: 8),
+                IconButton(
+                  visualDensity: VisualDensity.compact,
+                  constraints: const BoxConstraints.tightFor(width: 32, height: 32),
+                  padding: EdgeInsets.zero,
+                  tooltip: 'Sesi sustur',
+                  onPressed: _stopSpeaking,
+                  icon: const Icon(Icons.stop_circle_outlined, color: Colors.redAccent, size: 20),
+                ),
+              ],
+            ],
+          ),
+        );
+      },
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     return Scaffold(
@@ -1703,6 +1930,29 @@ class _AsistanEkraniState extends State<AsistanEkrani> {
           ],
         ),
         actions: [
+          IconButton(
+            tooltip: 'Piyasa Merkezi',
+            onPressed: () {
+              Navigator.of(context).push(
+                MaterialPageRoute(builder: (_) => const MarketCenterPage()),
+              );
+            },
+            icon: const Icon(Icons.insights, color: gold),
+          ),
+          IconButton(
+            tooltip: 'Profil hesabım',
+            onPressed: _showProfile,
+            icon: CircleAvatar(
+              radius: 15,
+              backgroundColor: const Color(0xFF493A18),
+              backgroundImage: _profilePhotoPath.isNotEmpty && File(_profilePhotoPath).existsSync()
+                  ? FileImage(File(_profilePhotoPath))
+                  : null,
+              child: _profilePhotoPath.isEmpty || !File(_profilePhotoPath).existsSync()
+                  ? const Icon(Icons.person, color: gold, size: 19)
+                  : null,
+            ),
+          ),
           if (_speaking)
             IconButton(
               tooltip: 'Sesi sustur',
@@ -1752,6 +2002,8 @@ class _AsistanEkraniState extends State<AsistanEkrani> {
       ),
       body: Column(
         children: [
+          if (_speaking || _listening || _loading || _selfCoding)
+            _buildActivityIndicator(),
           Expanded(
             child: _messages.isEmpty
                 ? Center(
@@ -1864,6 +2116,16 @@ class _AsistanEkraniState extends State<AsistanEkrani> {
                 ActionChip(label: const Text('Güncel ara'), onPressed: _loading ? null : () => _send('/ara Türkiye güncel haberler')),
                 const SizedBox(width: 6),
                 ActionChip(label: const Text('Notlarım'), onPressed: _loading ? null : () => _send('/notlar')),
+                const SizedBox(width: 6),
+                ActionChip(
+                  avatar: const Icon(Icons.insights, size: 16, color: gold),
+                  label: const Text('Piyasa Merkezi'),
+                  onPressed: () {
+                    Navigator.of(context).push(
+                      MaterialPageRoute(builder: (_) => const MarketCenterPage()),
+                    );
+                  },
+                ),
               ],
             ),
           ),
