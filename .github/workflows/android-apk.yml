@@ -32,6 +32,18 @@ jobs:
       - name: Generate Android platform files
         run: flutter create . --platforms=android --org com.kisiselasistan
 
+      - name: Prepare app logo asset
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ ! -f logo.png ]]; then
+            echo "Repository root logo.png is missing"
+            exit 1
+          fi
+          mkdir -p assets
+          cp logo.png assets/logo.png
+          echo "Prepared assets/logo.png"
+
       - name: Install Android SDK 36
         shell: bash
         run: |
