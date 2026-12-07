@@ -77,6 +77,37 @@ workflows:
               raise SystemExit("HATA: compileSdk 36 dogrulanamadi")
           PYCODE
 
+      - name: Tum Android eklentilerini SDK 36 ile derle
+        script: |
+          set -e
+          python3 - <<'PYCODE'
+          from pathlib import Path
+
+          gradle_file = Path("android/build.gradle")
+          if not gradle_file.exists():
+              raise SystemExit("HATA: android/build.gradle bulunamadi")
+
+          source = gradle_file.read_text()
+          marker = "// CODEMAGIC_COMPILE_SDK_36_FOR_ALL_ANDROID_SUBPROJECTS"
+          if marker not in source:
+              source += """
+
+          // CODEMAGIC_COMPILE_SDK_36_FOR_ALL_ANDROID_SUBPROJECTS
+          // Flutter eklentileri de uygulamayla ayni Android API seviyesinde derlenir.
+          subprojects { subproject ->
+              subproject.afterEvaluate {
+                  def androidExtension = subproject.extensions.findByName("android")
+                  if (androidExtension != null) {
+                      androidExtension.compileSdkVersion(36)
+                  }
+              }
+          }
+          """
+              gradle_file.write_text(source)
+
+          print("Tum Android alt projeleri icin compileSdk 36 ayarlandi.")
+          PYCODE
+
       - name: Firebase dosyasini hazirla
         script: |
           mkdir -p android/app
