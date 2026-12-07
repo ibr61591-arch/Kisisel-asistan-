@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io';
 import 'dart:math' as math;
 import 'package:http/http.dart' as http;
 
@@ -99,6 +100,10 @@ class _AsistanEkraniState extends State<AsistanEkrani>
   String _groqModel = 'openai/gpt-oss-20b';
   String _githubToken = '';
   String _model = 'gemini-2.5-flash';
+  String _profileName = 'Kullanıcı';
+  String _profileEmail = '';
+  String _profileBio = '';
+  String _profilePhotoPath = '';
   List<String> _notes = [];
   double _speechRate = 0.52;
 
@@ -297,6 +302,10 @@ class _AsistanEkraniState extends State<AsistanEkrani>
       _notes = prefs.getStringList('assistant_notes') ?? [];
       _githubToken = prefs.getString('github_token') ?? '';
       _model = prefs.getString('gemini_model') ?? 'gemini-2.5-flash';
+      _profileName = prefs.getString('profile_name') ?? 'Kullanıcı';
+      _profileEmail = prefs.getString('profile_email') ?? '';
+      _profileBio = prefs.getString('profile_bio') ?? '';
+      _profilePhotoPath = prefs.getString('profile_photo_path') ?? '';
       _systemPrompt = prefs.getString('system_prompt') ?? _systemPrompt;
       _voiceReply = prefs.getBool('voice_reply') ?? true;
       _speechRate = prefs.getDouble('speech_rate') ?? 0.52;
@@ -348,6 +357,133 @@ class _AsistanEkraniState extends State<AsistanEkrani>
 
     await prefs.setString('chat_history', jsonEncode(history));
   }
+  Future<void> _showProfile() async {
+    final name = TextEditingController(text: _profileName);
+    final email = TextEditingController(text: _profileEmail);
+    final bio = TextEditingController(text: _profileBio);
+    String photoPath = _profilePhotoPath;
+
+    try {
+      await showDialog<void>(
+        context: context,
+        builder: (dialogContext) => StatefulBuilder(
+          builder: (dialogContext, setDialogState) => AlertDialog(
+            backgroundColor: panel,
+            title: const Text('Profil hesabım'),
+            content: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Stack(
+                    alignment: Alignment.bottomRight,
+                    children: [
+                      CircleAvatar(
+                        radius: 46,
+                        backgroundColor: const Color(0xFF493A18),
+                        backgroundImage: photoPath.isNotEmpty && File(photoPath).existsSync()
+                            ? FileImage(File(photoPath))
+                            : null,
+                        child: photoPath.isEmpty || !File(photoPath).existsSync()
+                            ? const Icon(Icons.person, size: 48, color: gold)
+                            : null,
+                      ),
+                      IconButton.filled(
+                        tooltip: 'Fotoğraf seç',
+                        onPressed: () async {
+                          final picked = await _picker.pickImage(
+                            source: ImageSource.gallery,
+                            imageQuality: 85,
+                            maxWidth: 900,
+                          );
+                          if (picked != null) {
+                            setDialogState(() => photoPath = picked.path);
+                          }
+                        },
+                        icon: const Icon(Icons.camera_alt, size: 18),
+                        style: IconButton.styleFrom(
+                          backgroundColor: gold,
+                          foregroundColor: Colors.black,
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 20),
+                  TextField(
+                    controller: name,
+                    textCapitalization: TextCapitalization.words,
+                    decoration: const InputDecoration(
+                      labelText: 'Ad / Görünen ad',
+                      prefixIcon: Icon(Icons.person_outline),
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  TextField(
+                    controller: email,
+                    keyboardType: TextInputType.emailAddress,
+                    decoration: const InputDecoration(
+                      labelText: 'E-posta (isteğe bağlı)',
+                      prefixIcon: Icon(Icons.mail_outline),
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  TextField(
+                    controller: bio,
+                    maxLines: 3,
+                    maxLength: 120,
+                    decoration: const InputDecoration(
+                      labelText: 'Hakkımda',
+                      prefixIcon: Icon(Icons.notes),
+                    ),
+                  ),
+                  const SizedBox(height: 4),
+                  Text(
+                    'Bu profil şimdilik yalnızca bu cihazda saklanır. Çevrim içi giriş veya hesap eşitlemesi yapmaz.',
+                    style: TextStyle(color: Colors.grey.shade500, fontSize: 11),
+                  ),
+                ],
+              ),
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(dialogContext),
+                child: const Text('Vazgeç'),
+              ),
+              FilledButton(
+                style: FilledButton.styleFrom(
+                  backgroundColor: gold,
+                  foregroundColor: Colors.black,
+                ),
+                onPressed: () async {
+                  final prefs = await SharedPreferences.getInstance();
+                  final savedName = name.text.trim().isEmpty
+                      ? 'Kullanıcı'
+                      : name.text.trim();
+                  await prefs.setString('profile_name', savedName);
+                  await prefs.setString('profile_email', email.text.trim());
+                  await prefs.setString('profile_bio', bio.text.trim());
+                  await prefs.setString('profile_photo_path', photoPath);
+                  if (!mounted) return;
+                  setState(() {
+                    _profileName = savedName;
+                    _profileEmail = email.text.trim();
+                    _profileBio = bio.text.trim();
+                    _profilePhotoPath = photoPath;
+                  });
+                  if (dialogContext.mounted) Navigator.pop(dialogContext);
+                },
+                child: const Text('Profili kaydet'),
+              ),
+            ],
+          ),
+        ),
+      );
+    } finally {
+      name.dispose();
+      email.dispose();
+      bio.dispose();
+    }
+  }
+
   Future<void> _settings() async {
     final key = TextEditingController(text: _apiKey);
     final groqKey = TextEditingController(text: _groqApiKey);
@@ -1793,6 +1929,20 @@ class _AsistanEkraniState extends State<AsistanEkrani>
           ],
         ),
         actions: [
+          IconButton(
+            tooltip: 'Profil hesabım',
+            onPressed: _showProfile,
+            icon: CircleAvatar(
+              radius: 15,
+              backgroundColor: const Color(0xFF493A18),
+              backgroundImage: _profilePhotoPath.isNotEmpty && File(_profilePhotoPath).existsSync()
+                  ? FileImage(File(_profilePhotoPath))
+                  : null,
+              child: _profilePhotoPath.isEmpty || !File(_profilePhotoPath).existsSync()
+                  ? const Icon(Icons.person, color: gold, size: 19)
+                  : null,
+            ),
+          ),
           if (_speaking)
             IconButton(
               tooltip: 'Sesi sustur',
