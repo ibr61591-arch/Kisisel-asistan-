@@ -95,46 +95,37 @@ workflows:
                   source += """
 
           // CODEMAGIC_COMPILE_SDK_36_FOR_ALL_ANDROID_SUBPROJECTS
-          // Her Android alt projesinde compileSdk 36 ayarini plugin uygulaninca zorla.
+          // Android eklentileri yuklendiginde compileSdk ayarini dogrula ve 36 yap.
           subprojects {
               val targetProject = this
-              plugins.withId("com.android.library") {
+              fun forceCompileSdk36() {
                   val androidExtension = targetProject.extensions.findByName("android")
                       ?: throw GradleException("Android extension bulunamadi: ${targetProject.path}")
                   val setter = androidExtension.javaClass.methods.firstOrNull {
-                      (it.name == "setCompileSdk" || it.name == "setCompileSdkVersion") &&
-                          it.parameterCount == 1
+                      (it.name == "setCompileSdk" || it.name == "setCompileSdkVersion" ||
+                          it.name == "compileSdkVersion") && it.parameterCount == 1
                   } ?: throw GradleException("compileSdk setter bulunamadi: ${targetProject.path}")
                   setter.invoke(androidExtension, 36)
                   println("COMPILE_SDK_36_APPLIED: ${targetProject.path}")
               }
-              plugins.withId("com.android.application") {
-                  val androidExtension = targetProject.extensions.findByName("android")
-                      ?: throw GradleException("Android extension bulunamadi: ${targetProject.path}")
-                  val setter = androidExtension.javaClass.methods.firstOrNull {
-                      (it.name == "setCompileSdk" || it.name == "setCompileSdkVersion") &&
-                          it.parameterCount == 1
-                  } ?: throw GradleException("compileSdk setter bulunamadi: ${targetProject.path}")
-                  setter.invoke(androidExtension, 36)
-                  println("COMPILE_SDK_36_APPLIED: ${targetProject.path}")
-              }
+              plugins.withId("com.android.library") { forceCompileSdk36() }
+              plugins.withId("com.android.application") { forceCompileSdk36() }
           }
           """
               else:
                   source += """
 
           // CODEMAGIC_COMPILE_SDK_36_FOR_ALL_ANDROID_SUBPROJECTS
-          // Her Android alt projesinde compileSdk 36 ayarini plugin uygulaninca zorla.
-          subprojects {
-              def targetProject = delegate
-              plugins.withId("com.android.library") {
+          // Android eklentileri yuklendiginde compileSdk ayarini dogrula ve 36 yap.
+          subprojects { targetProject ->
+              def forceCompileSdk36 = {
                   def androidExtension = targetProject.extensions.findByName("android")
                   if (androidExtension == null) {
                       throw new GradleException("Android extension bulunamadi: ${targetProject.path}")
                   }
                   def setter = androidExtension.class.methods.find {
-                      (it.name == "setCompileSdk" || it.name == "setCompileSdkVersion") &&
-                          it.parameterCount == 1
+                      (it.name == "setCompileSdk" || it.name == "setCompileSdkVersion" ||
+                          it.name == "compileSdkVersion") && it.parameterCount == 1
                   }
                   if (setter == null) {
                       throw new GradleException("compileSdk setter bulunamadi: ${targetProject.path}")
@@ -142,26 +133,13 @@ workflows:
                   setter.invoke(androidExtension, 36)
                   println("COMPILE_SDK_36_APPLIED: ${targetProject.path}")
               }
-              plugins.withId("com.android.application") {
-                  def androidExtension = targetProject.extensions.findByName("android")
-                  if (androidExtension == null) {
-                      throw new GradleException("Android extension bulunamadi: ${targetProject.path}")
-                  }
-                  def setter = androidExtension.class.methods.find {
-                      (it.name == "setCompileSdk" || it.name == "setCompileSdkVersion") &&
-                          it.parameterCount == 1
-                  }
-                  if (setter == null) {
-                      throw new GradleException("compileSdk setter bulunamadi: ${targetProject.path}")
-                  }
-                  setter.invoke(androidExtension, 36)
-                  println("COMPILE_SDK_36_APPLIED: ${targetProject.path}")
-              }
+              targetProject.plugins.withId("com.android.library") { forceCompileSdk36() }
+              targetProject.plugins.withId("com.android.application") { forceCompileSdk36() }
           }
           """
               gradle_file.write_text(source)
 
-          print("Android alt projeleri icin compileSdk 36 callback ayari eklendi:", gradle_file)
+          print("Android eklentileri icin compileSdk 36 ayari eklendi:", gradle_file)
           PYCODE
 
       - name: Firebase dosyasini hazirla
