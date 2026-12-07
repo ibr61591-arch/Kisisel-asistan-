@@ -11,6 +11,8 @@ import 'package:speech_to_text/speech_to_text.dart' as stt;
 import 'package:flutter_tts/flutter_tts.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:file_picker/file_picker.dart';
+import 'package:path_provider/path_provider.dart';
+import 'package:open_filex/open_filex.dart';
 
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
@@ -100,6 +102,10 @@ class _AsistanEkraniState extends State<AsistanEkrani> {
   String _githubToken = '';
   String _model = 'gemini-3.5-flash-lite';
   List<String> _notes = [];
+  List<String> _memories = [];
+  bool _appUpdateLoading = false;
+  static const String _appVersion = '2.6.0';
+  static final Uri _latestReleaseUri = Uri.https('api.github.com', '/repos/ibr61591-arch/Kisisel-asistan-/releases/latest');
   double _speechRate = 0.52;
 
   String _systemPrompt =
@@ -163,6 +169,67 @@ class _AsistanEkraniState extends State<AsistanEkrani> {
     await _tts.stop();
     if (mounted) {
       setState(() => _speaking = false);
+    }
+  }
+
+
+  int _compareVersions(String a, String b) {
+    List<int> parts(String value) => value.replaceFirst(RegExp(r'^[vV]'), '').split(RegExp(r'[.+-]')).map((part) => int.tryParse(part) ?? 0).toList();
+    final left = parts(a);
+    final right = parts(b);
+    for (var i = 0; i < (left.length > right.length ? left.length : right.length); i++) {
+      final x = i < left.length ? left[i] : 0;
+      final y = i < right.length ? right[i] : 0;
+      if (x != y) return x.compareTo(y);
+    }
+    return 0;
+  }
+
+  Future<void> _checkAppUpdate({bool showMessage = true}) async {
+    if (_appUpdateLoading) return;
+    setState(() => _appUpdateLoading = true);
+    try {
+      final response = await http.get(_latestReleaseUri, headers: {'Accept': 'application/vnd.github+json', 'Cache-Control': 'no-cache'}).timeout(const Duration(seconds: 20));
+      if (response.statusCode != 200) throw Exception('Güncelleme kontrolü başarısız: ${response.statusCode}');
+      final release = jsonDecode(utf8.decode(response.bodyBytes));
+      if (release is! Map<String, dynamic>) throw const FormatException('Sürüm bilgisi geçersiz.');
+      final tag = (release['tag_name'] ?? '').toString();
+      final assets = release['assets'];
+      if (tag.isEmpty || assets is! List) throw const FormatException('APK bilgisi bulunamadı.');
+      if (_compareVersions(tag, _appVersion) <= 0) {
+        if (showMessage && mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Uygulama zaten güncel.')));
+        return;
+      }
+      final apkAssets = assets.whereType<Map<String, dynamic>>().where((asset) => (asset['name'] ?? '').toString().toLowerCase().endsWith('.apk')).toList();
+      if (apkAssets.isEmpty) throw Exception('Son sürümde APK dosyası yok.');
+      final apkUrl = (apkAssets.first['browser_download_url'] ?? '').toString();
+      if (apkUrl.isEmpty) throw Exception('APK indirme adresi bulunamadı.');
+      final releaseName = (release['name'] ?? tag).toString();
+      if (!mounted) return;
+      final shouldInstall = await showDialog<bool>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          backgroundColor: panel,
+          title: const Text('Yeni güncelleme var'),
+          content: Text('$releaseName sürümü bulundu. APK uygulama tarafından indirilecek; kurulumu Android ekranında onaylaman gerekecek.'),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Daha sonra')),
+            FilledButton(style: FilledButton.styleFrom(backgroundColor: gold, foregroundColor: Colors.black), onPressed: () => Navigator.pop(ctx, true), child: const Text('İndir ve yükle')),
+          ],
+        ),
+      );
+      if (shouldInstall != true || !mounted) return;
+      final download = await http.get(Uri.parse(apkUrl)).timeout(const Duration(minutes: 5));
+      if (download.statusCode != 200 || download.bodyBytes.isEmpty) throw Exception('APK indirilemedi: HTTP ${download.statusCode}');
+      final directory = await getTemporaryDirectory();
+      final apkFile = File('${directory.path}/kisisel-asistan-$tag.apk');
+      await apkFile.writeAsBytes(download.bodyBytes, flush: true);
+      final result = await OpenFilex.open(apkFile.path, type: 'application/vnd.android.package-archive');
+      if (result.type != ResultType.done) throw Exception('Android kurulum ekranı açılamadı: ${result.message}');
+    } catch (e) {
+      if (showMessage && mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Güncelleme hatası: $e')));
+    } finally {
+      if (mounted) setState(() => _appUpdateLoading = false);
     }
   }
 
@@ -320,6 +387,7 @@ class _AsistanEkraniState extends State<AsistanEkrani> {
       _provider = prefs.getString('ai_provider') ?? 'gemini';
       _groqModel = prefs.getString('groq_model') ?? 'openai/gpt-oss-20b';
       _notes = prefs.getStringList('assistant_notes') ?? [];
+      _memories = prefs.getStringList('assistant_memories') ?? [];
       _githubToken = githubToken;
       _model = prefs.getString('gemini_model') ?? 'gemini-3.5-flash-lite';
       _systemPrompt = prefs.getString('system_prompt') ?? _systemPrompt;
@@ -347,6 +415,7 @@ class _AsistanEkraniState extends State<AsistanEkrani> {
     await _tts.setLanguage('tr-TR');
     await _tts.setSpeechRate(_speechRate);
     await _checkRemoteSettings(showMessage: false);
+    await _checkAppUpdate(showMessage: false);
 
     if (_apiKey.isEmpty && mounted) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -892,6 +961,51 @@ class _AsistanEkraniState extends State<AsistanEkrani> {
     }
   }
 
+  Future<void> _handleMemoryCommand(String question) async {
+    final q = question.trim();
+    final lower = q.toLowerCase();
+    final prefs = await SharedPreferences.getInstance();
+    if (lower.startsWith('/hatirla ') || lower.startsWith('/hatırla ') || lower.startsWith('bunu hatırla')) {
+      final memory = q.replaceFirst(RegExp(r'^(\/hatirla|\/hatırla|bunu hatırla)\s*', caseSensitive: false), '').trim();
+      if (memory.isEmpty) {
+        _addLocalReply('Hatırlamamı istediğin bilgiyi de yaz. Örnek: /hatırla Türkçe cevapları tercih ediyorum.');
+        return;
+      }
+      if (_memories.length >= 30) {
+        _addLocalReply('Hafıza dolu (30 kayıt). Önce /unut 1 gibi bir komutla eski bir kaydı silebilirsin.');
+        return;
+      }
+      _memories.add(memory);
+      await prefs.setStringList('assistant_memories', _memories);
+      _addLocalReply('Bunu hafızama kaydettim. İstediğinde /hafiza yazarak görebilirsin.');
+      return;
+    }
+    if (lower == '/hafiza' || lower == '/hafıza') {
+      final text = _memories.isEmpty
+          ? 'Henüz kayıtlı hafıza bilgin yok. Eklemek için: /hatırla [bilgi]'
+          : 'Hafızamdaki bilgiler:\n' + _memories.asMap().entries.map((e) => '${e.key + 1}. ${e.value}').join('\n') + '\n\nSilmek için: /unut [numara]';
+      _addLocalReply(text);
+      return;
+    }
+    if (lower.startsWith('/unut ')) {
+      final index = int.tryParse(q.substring(6).trim());
+      if (index == null || index < 1 || index > _memories.length) {
+        _addLocalReply('Geçerli bir kayıt numarası yaz. Önce /hafiza ile listeleyebilirsin.');
+        return;
+      }
+      final removed = _memories.removeAt(index - 1);
+      await prefs.setStringList('assistant_memories', _memories);
+      _addLocalReply('Hafızadan sildim: $removed');
+    }
+  }
+
+  void _addLocalReply(String text) {
+    if (!mounted) return;
+    setState(() => _messages.add({'role': 'assistant', 'text': text}));
+    unawaited(_saveHistory());
+    _toBottom();
+  }
+
   List<Map<String, String>> _recentHistory() {
     final validMessages = _messages
         .where((m) => (m['text'] ?? '').trim().isNotEmpty)
@@ -912,7 +1026,8 @@ class _AsistanEkraniState extends State<AsistanEkrani> {
       return '$role: ${m['text'] ?? ''}';
     }).join('\n');
 
-    return '$_systemPrompt\n\nÖnceki konuşma:\n$history\n\nKullanıcının yeni mesajı:\n$question';
+    final memoryContext = _memories.isEmpty ? 'Kayıtlı kullanıcı hafızası yok.' : _memories.asMap().entries.map((e) => '${e.key + 1}. ${e.value}').join('\n');
+    return '$_systemPrompt\n\nKULLANICININ AÇIKÇA KAYDETTİĞİ HAFIZA (yalnızca ilgiliyse kullan):\n$memoryContext\n\nÖnceki konuşma:\n$history\n\nKullanıcının yeni mesajı:\n$question';
   }
 
   Future<String> _generateGroq(String prompt, void Function(String) onChunk) async {
@@ -1047,7 +1162,14 @@ class _AsistanEkraniState extends State<AsistanEkrani> {
 
     if (question.isEmpty || _loading || _selfCoding) return;
 
-    if (question.toLowerCase().startsWith('/not ') || question.toLowerCase() == '/notlar' || question.toLowerCase().startsWith('bunu not al') || question.toLowerCase().contains('notlarımı göster')) {
+    final lowerQuestion = question.toLowerCase();
+    if (lowerQuestion.startsWith('/hatirla ') || lowerQuestion.startsWith('/hatırla ') || lowerQuestion.startsWith('bunu hatırla') || lowerQuestion == '/hafiza' || lowerQuestion == '/hafıza' || lowerQuestion.startsWith('/unut ')) {
+      _input.clear();
+      setState(() => _messages.add({'role': 'user', 'text': question}));
+      await _handleMemoryCommand(question);
+      return;
+    }
+    if (lowerQuestion.startsWith('/not ') || lowerQuestion == '/notlar' || lowerQuestion.startsWith('bunu not al') || lowerQuestion.contains('notlarımı göster')) {
       _input.clear();
       setState(() => _messages.add({'role':'user','text':question}));
       await _handleNoteCommand(question);
@@ -1790,6 +1912,11 @@ class _AsistanEkraniState extends State<AsistanEkrani> {
                     ),
                   )
                 : const Icon(Icons.auto_fix_high, color: gold),
+          ),
+          IconButton(
+            tooltip: 'Uygulama güncellemesini kontrol et',
+            onPressed: _appUpdateLoading ? null : () => _checkAppUpdate(),
+            icon: _appUpdateLoading ? const SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2, color: gold)) : const Icon(Icons.system_update, color: gold),
           ),
           IconButton(
             tooltip: 'Uzaktan ayarları güncelle',
