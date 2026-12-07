@@ -110,6 +110,8 @@ jobs:
 
       - name: Install dependencies
         run: flutter pub get
+      - name: Generate Android launcher icon
+        run: dart run flutter_launcher_icons
 
       - name: Force Android plugin modules to compileSdk 36
         shell: bash
@@ -160,8 +162,8 @@ jobs:
         if: github.ref == 'refs/heads/main'
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v2.6.1
-          name: Kişisel AI Asistan 2.6.1
+          tag_name: v2.6.2
+          name: Kişisel AI Asistan 2.6.2
           target_commitish: main
           files: build/app/outputs/flutter-apk/app-release.apk
           overwrite_files: true
