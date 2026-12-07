@@ -2,7 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'package:http/http.dart' as http;
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:google_generative_ai/google_generative_ai.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -75,7 +75,7 @@ class _AsistanEkraniState extends State<AsistanEkrani> {
   static const String _repoOwner = 'ibr61591-arch';
   static const String _repoName = 'Kisisel-asistan-';
   static const String _codeFilePath = 'lib/main.dart';
-  static final FlutterSecureStorage _secureStorage = FlutterSecureStorage();
+  static const FlutterSecureStorage _secureStorage = FlutterSecureStorage();
 
   static final Uri _remoteConfigUri = Uri.https(
     'raw.' 'githubusercontent.com',
@@ -420,7 +420,7 @@ class _AsistanEkraniState extends State<AsistanEkrani> {
                       ),
                       const SizedBox(height: 12),
                       DropdownButtonFormField<String>(
-                        value: provider,
+                        initialValue: provider,
                         decoration: const InputDecoration(labelText: 'Yapay zekâ sağlayıcısı'),
                         items: const [
                           DropdownMenuItem(value: 'gemini', child: Text('Google Gemini')),
@@ -1539,7 +1539,7 @@ class _AsistanEkraniState extends State<AsistanEkrani> {
     setState(() => _listening = true);
 
     await _speech.listen(
-      localeId: 'tr_TR',
+      options: stt.SpeechListenOptions(localeId: 'tr_TR'),
       onResult: (result) {
         if (!mounted) return;
 
