@@ -12,6 +12,7 @@ import 'package:speech_to_text/speech_to_text.dart' as stt;
 import 'package:flutter_tts/flutter_tts.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:file_picker/file_picker.dart';
+import 'market_center.dart';
 
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
@@ -1930,6 +1931,15 @@ class _AsistanEkraniState extends State<AsistanEkrani>
         ),
         actions: [
           IconButton(
+            tooltip: 'Piyasa Merkezi',
+            onPressed: () {
+              Navigator.of(context).push(
+                MaterialPageRoute(builder: (_) => const MarketCenterPage()),
+              );
+            },
+            icon: const Icon(Icons.insights, color: gold),
+          ),
+          IconButton(
             tooltip: 'Profil hesabım',
             onPressed: _showProfile,
             icon: CircleAvatar(
@@ -2106,6 +2116,16 @@ class _AsistanEkraniState extends State<AsistanEkrani>
                 ActionChip(label: const Text('Güncel ara'), onPressed: _loading ? null : () => _send('/ara Türkiye güncel haberler')),
                 const SizedBox(width: 6),
                 ActionChip(label: const Text('Notlarım'), onPressed: _loading ? null : () => _send('/notlar')),
+                const SizedBox(width: 6),
+                ActionChip(
+                  avatar: const Icon(Icons.insights, size: 16, color: gold),
+                  label: const Text('Piyasa Merkezi'),
+                  onPressed: () {
+                    Navigator.of(context).push(
+                      MaterialPageRoute(builder: (_) => const MarketCenterPage()),
+                    );
+                  },
+                ),
               ],
             ),
           ),
