@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:math' as math;
 import 'package:http/http.dart' as http;
 
 import 'package:flutter/material.dart';
@@ -70,7 +71,8 @@ class AsistanEkrani extends StatefulWidget {
   State<AsistanEkrani> createState() => _AsistanEkraniState();
 }
 
-class _AsistanEkraniState extends State<AsistanEkrani> {
+class _AsistanEkraniState extends State<AsistanEkrani>
+    with SingleTickerProviderStateMixin {
   static const String _repoOwner = 'ibr61591-arch';
   static const String _repoName = 'Kisisel-asistan-';
   static const String _codeFilePath = 'lib/main.dart';
@@ -119,10 +121,15 @@ class _AsistanEkraniState extends State<AsistanEkrani> {
   bool _listening = false;
   bool _speaking = false;
   bool _voiceReply = true;
+  late final AnimationController _voicePulse;
 
   @override
   void initState() {
     super.initState();
+    _voicePulse = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 850),
+    )..repeat(reverse: true);
     _initTts();
     _load();
   }
@@ -1531,6 +1538,7 @@ class _AsistanEkraniState extends State<AsistanEkrani> {
   void dispose() {
     _input.dispose();
     _scroll.dispose();
+    _voicePulse.dispose();
     unawaited(_speech.stop());
     unawaited(_tts.stop());
     super.dispose();
@@ -1686,6 +1694,88 @@ class _AsistanEkraniState extends State<AsistanEkrani> {
     );
   }
 
+  Widget _buildActivityIndicator() {
+    final isActive = _speaking || _listening || _loading || _selfCoding;
+    final color = _listening ? Colors.redAccent : gold;
+    final label = _speaking
+        ? 'Asistan konuşuyor'
+        : _listening
+            ? 'Seni dinliyorum'
+            : _selfCoding
+                ? 'Kod üzerinde çalışıyor'
+                : _loading
+                    ? 'Yanıt hazırlanıyor'
+                    : 'Hazır';
+
+    return AnimatedBuilder(
+      animation: _voicePulse,
+      builder: (context, child) {
+        final phase = _voicePulse.value * math.pi * 2;
+        return AnimatedContainer(
+          duration: const Duration(milliseconds: 220),
+          margin: const EdgeInsets.fromLTRB(12, 8, 12, 2),
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+          decoration: BoxDecoration(
+            color: panel,
+            borderRadius: BorderRadius.circular(16),
+            border: Border.all(color: color.withValues(alpha: isActive ? 0.55 : 0.22)),
+            boxShadow: isActive
+                ? [BoxShadow(color: color.withValues(alpha: 0.12 + _voicePulse.value * 0.12), blurRadius: 16, spreadRadius: 1)]
+                : const [],
+          ),
+          child: Row(
+            children: [
+              Icon(
+                _speaking ? Icons.graphic_eq : _listening ? Icons.mic : Icons.auto_awesome,
+                color: color,
+                size: 20,
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Text(
+                  label,
+                  style: TextStyle(color: Colors.white.withValues(alpha: 0.9), fontSize: 12, fontWeight: FontWeight.w600),
+                ),
+              ),
+              SizedBox(
+                width: 66,
+                height: 25,
+                child: Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+                  crossAxisAlignment: CrossAxisAlignment.center,
+                  children: List.generate(7, (i) {
+                    final wave = (math.sin(phase + i * 0.72).abs());
+                    final height = isActive ? 5.0 + wave * 18.0 : 4.0;
+                    return AnimatedContainer(
+                      duration: const Duration(milliseconds: 100),
+                      width: 4,
+                      height: height,
+                      decoration: BoxDecoration(
+                        color: color.withValues(alpha: isActive ? 0.65 + wave * 0.35 : 0.35),
+                        borderRadius: BorderRadius.circular(8),
+                      ),
+                    );
+                  }),
+                ),
+              ),
+              if (_speaking) ...[
+                const SizedBox(width: 8),
+                IconButton(
+                  visualDensity: VisualDensity.compact,
+                  constraints: const BoxConstraints.tightFor(width: 32, height: 32),
+                  padding: EdgeInsets.zero,
+                  tooltip: 'Sesi sustur',
+                  onPressed: _stopSpeaking,
+                  icon: const Icon(Icons.stop_circle_outlined, color: Colors.redAccent, size: 20),
+                ),
+              ],
+            ],
+          ),
+        );
+      },
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     return Scaffold(
@@ -1752,6 +1842,8 @@ class _AsistanEkraniState extends State<AsistanEkrani> {
       ),
       body: Column(
         children: [
+          if (_speaking || _listening || _loading || _selfCoding)
+            _buildActivityIndicator(),
           Expanded(
             child: _messages.isEmpty
                 ? Center(
