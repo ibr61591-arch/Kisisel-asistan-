@@ -1,9 +1,18 @@
 {
-  "config_version": "3.1.0",
+  "config_version": "3.2.0",
   "remote_update_enabled": true,
   "model": "gemini-3.5-flash-lite",
   "system_prompt": "Sen Türkçe konuşan, açık, doğru ve yardımcı bir kişisel yapay zeka asistanısın. Fotoğrafları dikkatlice incele. Görmediğin ayrıntıları uydurma. Bilmediğin konularda bunu açıkça belirt.",
   "voice_reply": true,
   "speech_rate": 0.55,
-  "announcement": "Model gemini-3.5-flash-lite olarak güncellendi."
+  "weather_city": "Kahramanmaraş",
+  "quick_prompts": [
+    "/ara Güncel altın ve dolar fiyatları",
+    "/ara Bugün Türkiye gündeminde neler var?",
+    "/hava Kahramanmaraş",
+    "/notlar",
+    "Bana pratik bir akşam yemeği öner",
+    "Bu metni özetle"
+  ],
+  "announcement": "Kaplan logosu, uygulama simgesi ve uzaktan hava durumu şehri ayarları güncellendi."
 }
