@@ -604,7 +604,7 @@ class _AsistanEkraniState extends State<AsistanEkrani> {
 
     try {
       final apiUri = Uri.https(
-        'https://github.com',
+        'api.github.com',
         '/repos/$_repoOwner/$_repoName/contents/$_codeFilePath',
       );
 
