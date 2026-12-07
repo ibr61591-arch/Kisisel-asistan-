@@ -32,6 +32,9 @@ jobs:
       - name: Generate Android platform files
         run: flutter create . --platforms=android --org com.kisiselasistan
 
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+
       - name: Install Android SDK 36
         run: |
           yes | sdkmanager --licenses >/dev/null
