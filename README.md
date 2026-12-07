@@ -45,3 +45,9 @@ compile SDK gereksinimini karşılamak içindir.
 Codemagic iş akışı Android uygulama Gradle dosyasındaki `compileSdk` değerini
 API 36 olarak zorunlu biçimde günceller ve derleme öncesinde değeri günlükte gösterir.
 Bu değişiklik `targetSdk` ve `minSdk` değerlerini değiştirmez.
+
+
+## Android derleme notu (v2.4)
+SDK 36 kurulum adımı artık `sdkmanager` komutunu yalnızca PATH'te aramaz;
+ANDROID_SDK_ROOT/ANDROID_HOME altındaki standart konumları da kontrol eder.
+Platform 36 zaten yüklüyse yeniden kurulum yapmadan devam eder.

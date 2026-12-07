@@ -17,7 +17,30 @@ workflows:
       - name: Android SDK 36 derleme ayarini yap
         script: |
           set -e
-          sdkmanager "platforms;android-36"
+
+          # sdkmanager her ortamda PATH icinde olmayabilir.
+          SDK_ROOT="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-/usr/local/share/android-sdk}}"
+          SDKMANAGER=""
+
+          if command -v sdkmanager >/dev/null 2>&1; then
+            SDKMANAGER="$(command -v sdkmanager)"
+          elif [ -x "$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager" ]; then
+            SDKMANAGER="$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager"
+          elif [ -x "$SDK_ROOT/cmdline-tools/bin/sdkmanager" ]; then
+            SDKMANAGER="$SDK_ROOT/cmdline-tools/bin/sdkmanager"
+          elif [ -x "$SDK_ROOT/tools/bin/sdkmanager" ]; then
+            SDKMANAGER="$SDK_ROOT/tools/bin/sdkmanager"
+          fi
+
+          if [ -d "$SDK_ROOT/platforms/android-36" ]; then
+            echo "Android SDK Platform 36 zaten yuklu."
+          elif [ -n "$SDKMANAGER" ]; then
+            yes | "$SDKMANAGER" "platforms;android-36"
+          else
+            echo "HATA: Android SDK Platform 36 yuklu degil ve sdkmanager bulunamadi."
+            echo "ANDROID_SDK_ROOT veya ANDROID_HOME ayarini kontrol edin."
+            exit 1
+          fi
           python3 - <<'PYCODE'
           from pathlib import Path
           import re
