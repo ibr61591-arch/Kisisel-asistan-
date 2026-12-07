@@ -95,11 +95,19 @@ workflows:
                   source += """
 
           // CODEMAGIC_COMPILE_SDK_36_FOR_ALL_ANDROID_SUBPROJECTS
-          // Flutter Android eklentilerini API 36 ile derle.
+          // Android plugin uygulandiginda compileSdk degerini ayarla.
           subprojects {
-              val childProject = this
-              afterEvaluate {
-                  val androidExtension = childProject.extensions.findByName("android")
+              plugins.withId("com.android.library") {
+                  val androidExtension = extensions.findByName("android")
+                  if (androidExtension != null) {
+                      val setter = androidExtension.javaClass.methods.firstOrNull {
+                          it.name == "setCompileSdkVersion" && it.parameterCount == 1
+                      }
+                      setter?.invoke(androidExtension, 36)
+                  }
+              }
+              plugins.withId("com.android.application") {
+                  val androidExtension = extensions.findByName("android")
                   if (androidExtension != null) {
                       val setter = androidExtension.javaClass.methods.firstOrNull {
                           it.name == "setCompileSdkVersion" && it.parameterCount == 1
@@ -113,10 +121,16 @@ workflows:
                   source += """
 
           // CODEMAGIC_COMPILE_SDK_36_FOR_ALL_ANDROID_SUBPROJECTS
-          // Flutter Android eklentilerini API 36 ile derle.
-          subprojects { childProject ->
-              childProject.afterEvaluate {
-                  def androidExtension = childProject.extensions.findByName("android")
+          // Android plugin uygulandiginda compileSdk degerini ayarla.
+          subprojects {
+              plugins.withId("com.android.library") {
+                  def androidExtension = extensions.findByName("android")
+                  if (androidExtension != null) {
+                      androidExtension.compileSdkVersion(36)
+                  }
+              }
+              plugins.withId("com.android.application") {
+                  def androidExtension = extensions.findByName("android")
                   if (androidExtension != null) {
                       androidExtension.compileSdkVersion(36)
                   }
@@ -125,7 +139,7 @@ workflows:
           """
               gradle_file.write_text(source)
 
-          print("Tum Android alt projeleri icin compileSdk 36 ayari eklendi:", gradle_file)
+          print("Android plugin callback ile compileSdk 36 ayari eklendi:", gradle_file)
           PYCODE
 
       - name: Firebase dosyasini hazirla
