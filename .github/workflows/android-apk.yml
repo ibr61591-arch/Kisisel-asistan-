@@ -7,7 +7,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   android:
@@ -31,6 +31,21 @@ jobs:
 
       - name: Generate Android platform files
         run: flutter create . --platforms=android --org com.kisiselasistan
+
+      - name: Allow APK installation from the app
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          from pathlib import Path
+          p = Path("android/app/src/main/AndroidManifest.xml")
+          s = p.read_text()
+          permission = '<uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES"/>'
+          if permission not in s:
+              s = s.replace("<application", permission + "\\n    <application", 1)
+          p.write_text(s)
+          print("APK installation permission added")
+          PY
 
       - name: Prepare app logo asset
         shell: bash
@@ -192,3 +207,15 @@ jobs:
           path: build/app/outputs/flutter-apk/app-release.apk
           if-no-files-found: error
           retention-days: 14
+      - name: Publish latest APK release
+        if: github.ref == 'refs/heads/main'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v2.6.0
+          name: Kişisel AI Asistan 2.6.0
+          target_commitish: main
+          files: build/app/outputs/flutter-apk/app-release.apk
+          overwrite_files: true
+          make_latest: true
+          generate_release_notes: true
+
