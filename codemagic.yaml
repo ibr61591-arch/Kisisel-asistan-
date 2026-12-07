@@ -14,6 +14,23 @@ workflows:
         script: |
           flutter create . --platforms=android --org com.kisiselasistan
 
+          # Flutter plugin alt projelerinin de Android API 36 ile derlenmesini sagla.
+          cat >> android/build.gradle <<'GRADLE'
+
+          subprojects {
+              afterEvaluate { project ->
+                  if (project.plugins.hasPlugin('com.android.library') ||
+                      project.plugins.hasPlugin('com.android.application')) {
+                      def androidExtension = project.extensions.findByName('android')
+                      if (androidExtension != null) {
+                          androidExtension.compileSdkVersion(36)
+                          println("compileSdk 36 uygulandi: ${project.name}")
+                      }
+                  }
+              }
+          }
+          GRADLE
+
       - name: Android SDK 36 derleme ayarini yap
         script: |
           set -e
