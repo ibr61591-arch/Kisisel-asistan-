@@ -1120,6 +1120,13 @@ class _AsistanEkraniState extends State<AsistanEkrani> {
           final error = e.toString().toLowerCase();
           lastError = e.toString();
 
+          if (e is SocketException ||
+              error.contains('failed host lookup') ||
+              error.contains('no address associated with hostname') ||
+              error.contains('network is unreachable')) {
+            return 'İnternet bağlantısı kurulamadı. Wi-Fi veya mobil veriyi kontrol et; uçak modunu kapat ve Android Özel DNS ayarını Otomatik yap. Bağlantı gelince tekrar dene.';
+          }
+
           if (useSearch &&
               (error.contains('tool') ||
                   error.contains('search') ||
