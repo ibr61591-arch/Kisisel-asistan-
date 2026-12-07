@@ -75,7 +75,7 @@ class _AsistanEkraniState extends State<AsistanEkrani> {
   static const String _repoOwner = 'ibr61591-arch';
   static const String _repoName = 'Kisisel-asistan-';
   static const String _codeFilePath = 'lib/main.dart';
-  static const FlutterSecureStorage _secureStorage = FlutterSecureStorage();
+  static final FlutterSecureStorage _secureStorage = FlutterSecureStorage();
 
   static final Uri _remoteConfigUri = Uri.https(
     'raw.' 'githubusercontent.com',
