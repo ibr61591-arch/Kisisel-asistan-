@@ -9,6 +9,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:speech_to_text/speech_to_text.dart' as stt;
 import 'package:flutter_tts/flutter_tts.dart';
 import 'package:image_picker/image_picker.dart';
+import 'package:file_picker/file_picker.dart';
 
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
@@ -91,18 +92,24 @@ class _AsistanEkraniState extends State<AsistanEkrani> {
   final List<Map<String, String>> _messages = [];
 
   String _apiKey = '';
+  String _groqApiKey = '';
+  String _provider = 'gemini';
+  String _groqModel = 'openai/gpt-oss-20b';
   String _githubToken = '';
   String _model = 'gemini-2.5-flash';
+  List<String> _notes = [];
   double _speechRate = 0.52;
 
   String _systemPrompt =
       'Sen Türkçe konuşan, açık, doğru ve yardımcı bir kişisel yapay zeka asistanısın. '
       'Güncel bilgiler, haberler, hava durumu ve fiyatlar için Google Arama aracını kullan. '
-      'Fotoğrafları dikkatlice incele. Görmediğin ayrıntıları uydurma.';
+      'Fotoğrafları dikkatlice incele. Görmediğin ayrıntıları uydurma. İnternet arama sonuçları verildiyse tarih ve kaynak bağlamını belirt; sonuç yoksa güncelmiş gibi konuşma.';
 
   List<String> _quickPrompts = [
-    'Güncel altın ve dolar fiyatları',
-    'Bugün Türkiye gündeminde neler var?',
+    '/ara Güncel altın ve dolar fiyatları',
+    '/ara Bugün Türkiye gündeminde neler var?',
+    '/hava Kayseri',
+    '/notlar',
     'Bana pratik bir akşam yemeği öner',
     'Bu metni özetle',
   ];
@@ -277,6 +284,10 @@ class _AsistanEkraniState extends State<AsistanEkrani> {
 
     setState(() {
       _apiKey = prefs.getString('gemini_api_key') ?? '';
+      _groqApiKey = prefs.getString('groq_api_key') ?? '';
+      _provider = prefs.getString('ai_provider') ?? 'gemini';
+      _groqModel = prefs.getString('groq_model') ?? 'openai/gpt-oss-20b';
+      _notes = prefs.getStringList('assistant_notes') ?? [];
       _githubToken = prefs.getString('github_token') ?? '';
       _model = prefs.getString('gemini_model') ?? 'gemini-2.5-flash';
       _systemPrompt = prefs.getString('system_prompt') ?? _systemPrompt;
@@ -323,6 +334,8 @@ class _AsistanEkraniState extends State<AsistanEkrani> {
       return {
         'role': message['role'] ?? '',
         'text': message['text'] ?? '',
+        if (message['fileName'] != null) 'fileName': message['fileName']!,
+        if (message['fileMime'] != null) 'fileMime': message['fileMime']!,
       };
     }).toList();
 
@@ -330,11 +343,13 @@ class _AsistanEkraniState extends State<AsistanEkrani> {
   }
   Future<void> _settings() async {
     final key = TextEditingController(text: _apiKey);
+    final groqKey = TextEditingController(text: _groqApiKey);
     final ghToken = TextEditingController(text: _githubToken);
     final model = TextEditingController(text: _model);
     final prompt = TextEditingController(text: _systemPrompt);
 
     bool voice = _voiceReply;
+    String provider = _provider;
     double rate = _speechRate;
 
     try {
@@ -358,6 +373,24 @@ class _AsistanEkraniState extends State<AsistanEkrani> {
                           labelText: 'Gemini API anahtarı',
                         ),
                       ),
+                      const SizedBox(height: 12),
+                      DropdownButtonFormField<String>(
+                        value: provider,
+                        decoration: const InputDecoration(labelText: 'Yapay zekâ sağlayıcısı'),
+                        items: const [
+                          DropdownMenuItem(value: 'gemini', child: Text('Google Gemini')),
+                          DropdownMenuItem(value: 'groq', child: Text('Groq – GPT-OSS 20B (ücretsiz katman)')),
+                        ],
+                        onChanged: (v) { if (v != null) setDialog(() => provider = v); },
+                      ),
+                      const SizedBox(height: 12),
+                      TextField(
+                        controller: groqKey,
+                        obscureText: true,
+                        decoration: const InputDecoration(labelText: 'Groq API anahtarı (ücretsiz katman)'),
+                      ),
+                      const SizedBox(height: 5),
+                      Text('Not: Fotoğraf ve dosya analizi Gemini API anahtarını kullanır.', style: TextStyle(color: Colors.grey.shade500, fontSize: 12)),
                       const SizedBox(height: 12),
                       TextField(
                         controller: ghToken,
@@ -427,6 +460,7 @@ class _AsistanEkraniState extends State<AsistanEkrani> {
                       final prefs = await SharedPreferences.getInstance();
 
                       final newKey = key.text.trim();
+                      final newGroqKey = groqKey.text.trim();
                       final newGh = ghToken.text.trim();
                       final newModel = model.text.trim().isEmpty
                           ? 'gemini-2.5-flash'
@@ -436,6 +470,9 @@ class _AsistanEkraniState extends State<AsistanEkrani> {
                           : prompt.text.trim();
 
                       await prefs.setString('gemini_api_key', newKey);
+                      await prefs.setString('groq_api_key', newGroqKey);
+                      await prefs.setString('ai_provider', provider);
+                      await prefs.setString('groq_model', 'openai/gpt-oss-20b');
                       await prefs.setString('github_token', newGh);
                       await prefs.setString('gemini_model', newModel);
                       await prefs.setString('system_prompt', newPrompt);
@@ -446,6 +483,9 @@ class _AsistanEkraniState extends State<AsistanEkrani> {
 
                       setState(() {
                         _apiKey = newKey;
+                        _groqApiKey = newGroqKey;
+                        _provider = provider;
+                        _groqModel = 'openai/gpt-oss-20b';
                         _githubToken = newGh;
                         _model = newModel;
                         _systemPrompt = newPrompt;
@@ -467,6 +507,7 @@ class _AsistanEkraniState extends State<AsistanEkrani> {
       );
     } finally {
       key.dispose();
+      groqKey.dispose();
       ghToken.dispose();
       model.dispose();
       prompt.dispose();
@@ -673,6 +714,115 @@ class _AsistanEkraniState extends State<AsistanEkrani> {
       await _saveHistory();
     }
   }
+  bool _needsLiveSearch(String question) {
+    final q = question.toLowerCase();
+    return q.startsWith('/ara ') || q.startsWith('/hava') ||
+        RegExp(r'\b(güncel|bugün|şu an|şimdi|son dakika|haber|hava durumu|kaç tl|fiyatı|kur|dolar|euro|altın|gram altın|bitcoin|son durum|2026)\b').hasMatch(q);
+  }
+
+  String _decodeHtml(String value) => value
+      .replaceAll('&amp;', '&').replaceAll('&quot;', '"')
+      .replaceAll('&#x27;', "'").replaceAll('&#39;', "'")
+      .replaceAll('&lt;', '<').replaceAll('&gt;', '>');
+
+  Future<String> _searchInternet(String query) async {
+    try {
+      final uri = Uri.https('html.duckduckgo.com', '/html/', {'q': query});
+      final response = await http.get(uri, headers: {
+        'User-Agent': 'Mozilla/5.0 (Android) AppleWebKit/537.36 Chrome/120 Safari/537.36'
+      }).timeout(const Duration(seconds: 12));
+      if (response.statusCode != 200) return 'Canlı arama şu an yanıt vermedi.';
+      final html = utf8.decode(response.bodyBytes, allowMalformed: true);
+      final results = <String>[];
+      final anchors = RegExp(r'<a[^>]*class="result__a"[^>]*href="([^"]+)"[^>]*>(.*?)</a>', dotAll: true)
+          .allMatches(html).toList();
+      final snippets = RegExp(r'<a[^>]*class="result__snippet"[^>]*>(.*?)</a>|<div[^>]*class="result__snippet"[^>]*>(.*?)</div>', dotAll: true)
+          .allMatches(html).toList();
+      for (var i = 0; i < anchors.length && i < 5; i++) {
+        final anchor = anchors[i];
+        final url = _decodeHtml(anchor.group(1) ?? '');
+        final title = _decodeHtml((anchor.group(2) ?? '').replaceAll(RegExp(r'<[^>]+>'), '')).trim();
+        final rawSnippet = i < snippets.length ? (snippets[i].group(1) ?? snippets[i].group(2) ?? '') : '';
+        final snippet = _decodeHtml(rawSnippet.replaceAll(RegExp(r'<[^>]+>'), '')).trim();
+        results.add('$title\n$snippet\nKaynak: $url');
+      }
+      return results.isEmpty ? 'Arama sonuçları alınamadı; yanıtında güncel olduğunu iddia etme.'
+          : 'İNTERNET ARAMA SONUÇLARI (kaynak metinleri):\n${results.join('\n\n')}\n\nBu bilgileri kaynakların güncelliğini belirterek özetle; sonuçlarda olmayan ayrıntıları uydurma.';
+    } catch (e) {
+      return 'Canlı internet araması başarısız oldu: $e';
+    }
+  }
+
+  String _weatherDescription(int code) {
+    if (code == 0) return 'Açık';
+    if (code <= 3) return 'Az bulutlu / parçalı bulutlu';
+    if (code == 45 || code == 48) return 'Sisli';
+    if (code >= 51 && code <= 57) return 'Çisenti';
+    if (code >= 61 && code <= 67) return 'Yağmurlu';
+    if (code >= 71 && code <= 77) return 'Kar yağışlı';
+    if (code >= 80 && code <= 82) return 'Sağanak yağışlı';
+    if (code >= 85 && code <= 86) return 'Kar sağanağı';
+    if (code >= 95) return 'Gök gürültülü fırtına';
+    return 'Değişken hava koşulları';
+  }
+
+  Future<String> _fetchWeather(String city) async {
+    try {
+      final place = city.trim().isEmpty ? 'Kayseri' : city.trim();
+      final geo = await http.get(Uri.https('geocoding-api.open-meteo.com', '/v1/search', {
+        'name': place, 'count': '1', 'language': 'tr', 'format': 'json'
+      })).timeout(const Duration(seconds: 12));
+      final geoData = jsonDecode(utf8.decode(geo.bodyBytes));
+      final locations = geoData['results'] as List?;
+      if (locations == null || locations.isEmpty) return '$place için konum bulunamadı.';
+      final location = locations.first;
+      final lat = location['latitude'];
+      final lon = location['longitude'];
+      final forecast = await http.get(Uri.https('api.open-meteo.com', '/v1/forecast', {
+        'latitude': '$lat', 'longitude': '$lon',
+        'current': 'temperature_2m,relative_humidity_2m,apparent_temperature,precipitation,weather_code,wind_speed_10m',
+        'timezone': 'auto'
+      })).timeout(const Duration(seconds: 12));
+      final data = jsonDecode(utf8.decode(forecast.bodyBytes));
+      final current = data['current'];
+      if (current == null) return 'Hava durumu bilgisi şu anda alınamadı.';
+      return 'CANLI HAVA DURUMU – ${location['name']}, ${location['country']}\n'
+          'Sıcaklık: ${current['temperature_2m']} °C\n'
+          'Hissedilen: ${current['apparent_temperature']} °C\n'
+          'Nem: %${current['relative_humidity_2m']}\n'
+          'Rüzgâr: ${current['wind_speed_10m']} km/sa\n'
+          'Yağış: ${current['precipitation']} mm\n'
+          'Durum: ${_weatherDescription((current['weather_code'] as num).toInt())}\n'
+          'Ölçüm zamanı: ${current['time']}\n'
+          'Bu ölçümü kullanıcıya açıkla; hava kodunu kesin hava durumu metnine çeviremiyorsan kodu belirt.';
+    } catch (e) {
+      return 'Canlı hava durumu alınamadı: $e';
+    }
+  }
+
+  Future<void> _handleNoteCommand(String question) async {
+    final q = question.trim();
+    final lower = q.toLowerCase();
+    final prefs = await SharedPreferences.getInstance();
+    if (lower.startsWith('/not ' ) || lower.startsWith('bunu not al')) {
+      final note = lower.startsWith('/not ') ? q.substring(5).trim()
+          : q.replaceFirst(RegExp('bunu not al', caseSensitive: false), '').trim();
+      if (note.isEmpty) return;
+      _notes.add(note);
+      await prefs.setStringList('assistant_notes', _notes);
+      if (mounted) setState(() => _messages.add({'role':'assistant','text':'Notunu kaydettim: $note'}));
+      await _saveHistory();
+      return;
+    }
+    if (lower == '/notlar' || lower.contains('notlarımı göster') || lower.contains('notlarimı göster')) {
+      final text = _notes.isEmpty ? 'Henüz kayıtlı notun yok.'
+          : 'Kayıtlı notların:\n${_notes.asMap().entries.map((e) => '${e.key + 1}. ${e.value}').join('\n')}';
+      if (mounted) setState(() => _messages.add({'role':'assistant','text':text}));
+      await _saveHistory();
+      return;
+    }
+  }
+
   List<Map<String, String>> _recentHistory() {
     final validMessages = _messages
         .where((m) => (m['text'] ?? '').trim().isNotEmpty)
@@ -694,6 +844,40 @@ class _AsistanEkraniState extends State<AsistanEkrani> {
     }).join('\n');
 
     return '$_systemPrompt\n\nÖnceki konuşma:\n$history\n\nKullanıcının yeni mesajı:\n$question';
+  }
+
+  Future<String> _generateGroq(String prompt, void Function(String) onChunk) async {
+    if (_groqApiKey.trim().isEmpty) {
+      return 'Groq seçili. Önce Ayarlar bölümünden ücretsiz Groq API anahtarını eklemelisin.';
+    }
+    try {
+      final response = await http.post(
+        Uri.parse('https://api.groq.com/openai/v1/chat/completions'),
+        headers: {
+          'Authorization': 'Bearer ${_groqApiKey.trim()}',
+          'Content-Type': 'application/json',
+        },
+        body: jsonEncode({
+          'model': _groqModel,
+          'messages': [{'role': 'user', 'content': prompt}],
+          'max_completion_tokens': 4096,
+        }),
+      ).timeout(const Duration(seconds: 90));
+      if (response.statusCode != 200) {
+        return 'Groq bağlantı/API hatası (${response.statusCode}): ${response.body}';
+      }
+      final data = jsonDecode(utf8.decode(response.bodyBytes));
+      final choices = data is Map ? data['choices'] : null;
+      final message = choices is List && choices.isNotEmpty ? choices.first['message'] : null;
+      final answer = message is Map ? (message['content']?.toString().trim() ?? '') : '';
+      if (answer.isEmpty) return 'Groq boş yanıt verdi. Tekrar deneyebilirsin.';
+      onChunk(answer);
+      return answer;
+    } on TimeoutException {
+      return 'Groq yanıt vermekte gecikti. Tekrar deneyebilirsin.';
+    } catch (e) {
+      return 'Groq bağlantı hatası: $e';
+    }
   }
 
   Future<String> _generateStream(
@@ -795,6 +979,13 @@ class _AsistanEkraniState extends State<AsistanEkrani> {
 
     if (question.isEmpty || _loading || _selfCoding) return;
 
+    if (question.toLowerCase().startsWith('/not ') || question.toLowerCase() == '/notlar' || question.toLowerCase().startsWith('bunu not al') || question.toLowerCase().contains('notlarımı göster')) {
+      _input.clear();
+      setState(() => _messages.add({'role':'user','text':question}));
+      await _handleNoteCommand(question);
+      return;
+    }
+
     await _stopSpeaking();
     _input.clear();
 
@@ -814,8 +1005,25 @@ class _AsistanEkraniState extends State<AsistanEkrani> {
     final assistantIndex = _messages.length - 1;
     _toBottom();
 
-    final prompt = _makePrompt(question);
-    final answer = await _generateStream(
+    var prompt = _makePrompt(question);
+    if (question.toLowerCase().contains('json')) {
+      prompt += '\n\nKullanıcı JSON istediğinde yalnızca geçerli JSON döndür; Markdown kod bloğu ekleme.';
+    }
+    if (question.toLowerCase().startsWith('/hava')) {
+      final city = question.replaceFirst(RegExp(r'^/hava\s*', caseSensitive: false), '').trim();
+      prompt = '$prompt\n\n${await _fetchWeather(city)}';
+    } else if (_needsLiveSearch(question)) {
+      final query = question.replaceFirst(RegExp(r'^/ara\s*', caseSensitive: false), '');
+      final liveContext = await _searchInternet(query);
+      prompt = '$prompt\n\n$liveContext';
+    }
+    final answer = _provider == 'groq'
+        ? await _generateGroq(prompt, (partial) {
+            if (!mounted || _cancelRequested) return;
+            setState(() => _messages[assistantIndex]['text'] = partial);
+            _toBottom();
+          })
+        : await _generateStream(
       Content.text(prompt),
       (partial) {
         if (!mounted || _cancelRequested) return;
@@ -839,6 +1047,161 @@ class _AsistanEkraniState extends State<AsistanEkrani> {
     if (!_cancelRequested) {
       await _speakText(answer);
     }
+  }
+
+  Future<void> _pickAndSendFile() async {
+    if (_loading || _selfCoding) return;
+
+    try {
+      final result = await FilePicker.platform.pickFiles(
+        type: FileType.custom,
+        allowedExtensions: ['pdf', 'txt', 'csv', 'md', 'json'],
+        allowMultiple: false,
+        withData: true,
+      );
+
+      if (result == null || result.files.isEmpty || !mounted) return;
+
+      final file = result.files.single;
+      final bytes = file.bytes;
+      if (bytes == null || bytes.isEmpty) {
+        throw Exception('Dosya okunamadı. Lütfen tekrar seç.');
+      }
+
+      // Gemini inline dosya gönderimi için boyutu sınırlı tutuyoruz.
+      if (bytes.length > 15 * 1024 * 1024) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Dosya 15 MB sınırını aşıyor.')),
+        );
+        return;
+      }
+
+      final extension = (file.extension ?? '').toLowerCase();
+      final mimeType = switch (extension) {
+        'pdf' => 'application/pdf',
+        'csv' => 'text/csv',
+        'md' => 'text/markdown',
+        'json' => 'application/json',
+        _ => 'text/plain',
+      };
+
+      final questionController = TextEditingController();
+      final question = await showDialog<String>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          backgroundColor: panel,
+          title: const Text('Dosyayı gönder'),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  const Icon(Icons.insert_drive_file, color: gold, size: 30),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Text(
+                      file.name,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 14),
+              TextField(
+                controller: questionController,
+                autofocus: true,
+                maxLines: 3,
+                decoration: const InputDecoration(
+                  hintText: 'Bu dosyayla ilgili ne yapmamı istersin? (İsteğe bağlı)',
+                ),
+              ),
+            ],
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx),
+              child: const Text('İptal'),
+            ),
+            FilledButton(
+              style: FilledButton.styleFrom(
+                backgroundColor: gold,
+                foregroundColor: Colors.black,
+              ),
+              onPressed: () => Navigator.pop(ctx, questionController.text),
+              child: const Text('Gönder'),
+            ),
+          ],
+        ),
+      );
+      questionController.dispose();
+
+      if (question == null || !mounted) return;
+      final prompt = question.trim().isEmpty
+          ? 'Gönderdiğim dosyayı incele, içeriğini özetle ve önemli noktaları açıkla.'
+          : question.trim();
+      await _sendFile(bytes, mimeType, file.name, prompt);
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Dosya seçilemedi veya gönderilemedi: $e')),
+      );
+    }
+  }
+
+  Future<void> _sendFile(
+    Uint8List bytes,
+    String mimeType,
+    String fileName,
+    String question,
+  ) async {
+    if (_loading || _selfCoding) return;
+    if (_apiKey.trim().isEmpty) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Dosya analizi Gemini üzerinden çalışıyor. Ayarlara Gemini API anahtarı ekle.')));
+      return;
+    }
+
+    await _stopSpeaking();
+    _input.clear();
+
+    setState(() {
+      _messages.add({
+        'role': 'user',
+        'text': question,
+        'fileName': fileName,
+        'fileMime': mimeType,
+      });
+      _messages.add({'role': 'assistant', 'text': '...'});
+      _loading = true;
+      _cancelRequested = false;
+    });
+
+    final assistantIndex = _messages.length - 1;
+    _toBottom();
+    final prompt = '${_makePrompt(question)}\n\n'
+        'Kullanıcı "$fileName" adlı bir dosya gönderdi. '
+        'Dosyanın içeriğini inceleyerek isteğini yanıtla. '
+        'Dosyada bulunmayan bilgileri varmış gibi gösterme.';
+    final content = Content.multi([
+      TextPart(prompt),
+      DataPart(mimeType, bytes),
+    ]);
+
+    final answer = await _generateStream(content, (partial) {
+      if (!mounted || _cancelRequested) return;
+      setState(() => _messages[assistantIndex]['text'] = partial);
+      _toBottom();
+    });
+
+    if (!mounted) return;
+    setState(() {
+      _messages[assistantIndex]['text'] = answer;
+      _loading = false;
+    });
+    await _saveHistory();
+    _toBottom();
+    if (!_cancelRequested) await _speakText(answer);
   }
 
   Future<void> _showImageOptions() async {
@@ -997,6 +1360,10 @@ class _AsistanEkraniState extends State<AsistanEkrani> {
     String question,
   ) async {
     if (_loading || _selfCoding) return;
+    if (_apiKey.trim().isEmpty) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Görsel analizi Gemini üzerinden çalışıyor. Ayarlara Gemini API anahtarı ekle.')));
+      return;
+    }
 
     await _stopSpeaking();
 
@@ -1174,6 +1541,7 @@ class _AsistanEkraniState extends State<AsistanEkrani> {
     int index,
   ) {
     final image = message['image'];
+    final fileName = message['fileName'];
     final text = message['text'] ?? '';
 
     final canRetry = !isUser &&
@@ -1181,11 +1549,38 @@ class _AsistanEkraniState extends State<AsistanEkrani> {
         !_selfCoding &&
         index > 0 &&
         _messages[index - 1]['role'] == 'user' &&
-        (_messages[index - 1]['image'] ?? '').isEmpty;
+        (_messages[index - 1]['image'] ?? '').isEmpty &&
+        (_messages[index - 1]['fileName'] ?? '').isEmpty;
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
+        if (fileName != null && fileName.isNotEmpty) ...[
+          Container(
+            padding: const EdgeInsets.all(10),
+            decoration: BoxDecoration(
+              color: bg.withValues(alpha: 0.55),
+              borderRadius: BorderRadius.circular(10),
+              border: Border.all(color: gold.withValues(alpha: 0.35)),
+            ),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                const Icon(Icons.insert_drive_file, color: gold, size: 28),
+                const SizedBox(width: 9),
+                Flexible(
+                  child: Text(
+                    fileName,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(fontWeight: FontWeight.w600),
+                  ),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 8),
+        ],
         if (image != null && image.isNotEmpty) ...[
           ClipRRect(
             borderRadius: BorderRadius.circular(12),
@@ -1449,11 +1844,29 @@ class _AsistanEkraniState extends State<AsistanEkrani> {
                   ),
           ),
           if (_loading || _selfCoding)
-            const LinearProgressIndicator(
-              minHeight: 2,
-              color: gold,
-              backgroundColor: panel,
+            Column(
+              children: [
+                const LinearProgressIndicator(minHeight: 2, color: gold, backgroundColor: panel),
+                Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 5),
+                  child: Text(_selfCoding ? 'Kod güncelleniyor...' : 'Asistan düşünüyor...', style: TextStyle(color: Colors.grey.shade500, fontSize: 11)),
+                ),
+              ],
             ),
+          SizedBox(
+            height: 42,
+            child: ListView(
+              scrollDirection: Axis.horizontal,
+              padding: const EdgeInsets.symmetric(horizontal: 10),
+              children: [
+                ActionChip(label: const Text('Hava durumu'), onPressed: _loading ? null : () => _send('/hava Kayseri')),
+                const SizedBox(width: 6),
+                ActionChip(label: const Text('Güncel ara'), onPressed: _loading ? null : () => _send('/ara Türkiye güncel haberler')),
+                const SizedBox(width: 6),
+                ActionChip(label: const Text('Notlarım'), onPressed: _loading ? null : () => _send('/notlar')),
+              ],
+            ),
+          ),
           SafeArea(
             top: false,
             child: Padding(
@@ -1481,6 +1894,16 @@ class _AsistanEkraniState extends State<AsistanEkrani> {
                       foregroundColor: gold,
                     ),
                     icon: const Icon(Icons.add_a_photo_outlined),
+                  ),
+                  IconButton.filledTonal(
+                    tooltip: 'Dosya gönder',
+                    onPressed:
+                        (_loading || _selfCoding) ? null : _pickAndSendFile,
+                    style: IconButton.styleFrom(
+                      backgroundColor: panel,
+                      foregroundColor: gold,
+                    ),
+                    icon: const Icon(Icons.attach_file),
                   ),
                   const SizedBox(width: 4),
                   Expanded(
