@@ -255,9 +255,9 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          VERSION="$(python3 -c 'import re; s=open("pubspec.yaml").read(); m=re.search(r"(?m)^version:\\s*([0-9]+(?:\\.[0-9]+)*)\\+[0-9]+\\s*$", s); print(m.group(1) if m else "")')"
-          if [[ -z "$VERSION" ]]; then
-            echo "::error::Could not read app version from pubspec.yaml"
+          VERSION="$(python3 -c 'from pathlib import Path; v=next((x.split(":", 1)[1].strip() for x in Path("pubspec.yaml").read_text().splitlines() if x.startswith("version:")), ""); print(v.split("+", 1)[0] if "+" in v else "")')"
+          if [[ ! "$VERSION" =~ ^[0-9]+(\.[0-9]+)*$ ]]; then
+            echo "::error::Invalid or missing app version in pubspec.yaml: $VERSION"
             exit 1
           fi
           echo "version=$VERSION" >> "$GITHUB_OUTPUT"
