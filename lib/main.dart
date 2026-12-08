@@ -14,6 +14,7 @@ import 'package:image_picker/image_picker.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:open_filex/open_filex.dart';
+import 'package:package_info_plus/package_info_plus.dart';
 
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
@@ -105,7 +106,6 @@ class _AsistanEkraniState extends State<AsistanEkrani> {
   List<String> _notes = [];
   List<String> _memories = [];
   bool _appUpdateLoading = false;
-  static const String _appVersion = '2.7.1';
   static final Uri _latestReleaseUri = Uri.https('api.github.com', '/repos/ibr61591-arch/Kisisel-asistan-/releases/latest');
   double _speechRate = 0.52;
   String _weatherCity = 'Kahramanmaraş';
@@ -203,7 +203,9 @@ class _AsistanEkraniState extends State<AsistanEkrani> {
       final tag = (release['tag_name'] ?? '').toString();
       final assets = release['assets'];
       if (tag.isEmpty || assets is! List) throw const FormatException('APK bilgisi bulunamadı.');
-      if (_compareVersions(tag, _appVersion) <= 0) {
+      final packageInfo = await PackageInfo.fromPlatform();
+      final installedVersion = packageInfo.version.trim();
+      if (installedVersion.isEmpty || _compareVersions(tag, installedVersion) <= 0) {
         if (showMessage && mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Uygulama zaten güncel.')));
         return;
       }
