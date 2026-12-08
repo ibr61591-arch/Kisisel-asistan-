@@ -179,8 +179,10 @@ jobs:
               raise SystemExit("Android app Gradle file not found")
           s = gradle.read_text()
           if gradle.suffix == ".kts":
+              if "import java.util.Properties" not in s:
+                  s = "import java.util.Properties\\n" + s
               block = '''
-          val signingProps = java.util.Properties().apply {
+          val signingProps = Properties().apply {
               load(rootProject.file("key.properties").inputStream())
           }
           android {
