@@ -901,6 +901,100 @@ class _AsistanEkraniState extends State<AsistanEkrani> {
     }
   }
 
+  Future<Map<String, dynamic>?> _yahooQuote(String symbol) async {
+    try {
+      final uri = Uri.https('query1.finance.yahoo.com', '/v8/finance/chart/$symbol', {'range':'1d','interval':'5m'});
+      final response = await http.get(uri, headers:{'User-Agent':'Mozilla/5.0'}).timeout(const Duration(seconds:15));
+      if (response.statusCode != 200) return null;
+      final root = jsonDecode(utf8.decode(response.bodyBytes));
+      final result = root['chart']?['result'];
+      if (result is! List || result.isEmpty) return null;
+      final meta = result.first['meta'] as Map<String,dynamic>?;
+      if (meta == null) return null;
+      final price = (meta['regularMarketPrice'] as num?)?.toDouble();
+      final previous = (meta['chartPreviousClose'] as num?)?.toDouble() ?? (meta['previousClose'] as num?)?.toDouble();
+      if (price == null) return null;
+      return {'price':price,'change':previous == null || previous == 0 ? null : (price-previous)/previous*100,'currency':meta['currency'] ?? ''};
+    } catch (_) { return null; }
+  }
+
+  String _quoteLine(String label, Map<String,dynamic>? quote) {
+    if (quote == null) return label + ': Veri alınamadı';
+    final price = (quote['price'] as num).toDouble();
+    final change = quote['change'] as num?;
+    final currency = quote['currency']?.toString() ?? '';
+    final changeText = change == null ? '' : ' (' + (change >= 0 ? '+' : '') + change.toStringAsFixed(2) + '%)';
+    return label + ': ' + price.toStringAsFixed(2) + ' ' + currency + changeText;
+  }
+
+  Future<String> _fetchRatesAndGold() async {
+    try {
+      final response = await http.get(Uri.https('api.frankfurter.app','/latest',{'from':'USD','to':'TRY,EUR'})).timeout(const Duration(seconds:15));
+      if (response.statusCode != 200) throw Exception('Kur servisi HTTP ' + response.statusCode.toString());
+      final data = jsonDecode(utf8.decode(response.bodyBytes));
+      final rates = data['rates'] as Map<String,dynamic>;
+      final usdTry = (rates['TRY'] as num).toDouble();
+      final eurTry = usdTry / (rates['EUR'] as num).toDouble();
+      final gold = await _yahooQuote('GC=F');
+      final goldUsd = gold?['price'] as num?;
+      final gramTry = goldUsd == null ? null : goldUsd.toDouble() * usdTry / 31.1034768;
+      return 'CANLI ALTIN VE DÖVİZ\nUSD/TRY: ' + usdTry.toStringAsFixed(4) + ' TL\nEUR/TRY: ' + eurTry.toStringAsFixed(4) + ' TL\nGram altın (yaklaşık spot): ' + (gramTry == null ? 'Alınamadı' : gramTry.toStringAsFixed(2) + ' TL') + '\nAltın hesabı: ons altın vadeli fiyatı × USD/TRY ÷ 31,1035. Kuyumcu alış/satış makası, işçilik ve vergiler dahil değildir.\nKaynak: Frankfurter ve Yahoo Finance\nKontrol zamanı: ' + DateTime.now().toLocal().toString();
+    } catch (e) { return 'Canlı altın/döviz verisi alınamadı: ' + e.toString(); }
+  }
+
+  Future<String> _fetchMarket() async {
+    const symbols = <String,String>{'BIST 100':'XU100.IS','S&P 500':'^GSPC','NASDAQ':'^IXIC','Bitcoin':'BTC-USD'};
+    final lines = await Future.wait(symbols.entries.map((entry) async => _quoteLine(entry.key, await _yahooQuote(entry.value))));
+    return 'CANLI PİYASA TAKİBİ\n' + lines.join('\n') + '\nKaynak: Yahoo Finance. Borsa verileri gecikmeli olabilir.\nKontrol zamanı: ' + DateTime.now().toLocal().toString();
+  }
+
+  String _decodeXml(String value) => value.replaceAll('&amp;','&').replaceAll('&quot;','"').replaceAll('&#39;',"'").replaceAll('&apos;',"'").replaceAll('&lt;','<').replaceAll('&gt;','>');
+
+  Future<String> _fetchNews(String query) async {
+    try {
+      final term = query.trim().isEmpty ? 'Türkiye gündem' : query.trim();
+      final uri = Uri.https('news.google.com','/rss/search',{'q':term,'hl':'tr','gl':'TR','ceid':'TR:tr'});
+      final response = await http.get(uri,headers:{'User-Agent':'Mozilla/5.0'}).timeout(const Duration(seconds:15));
+      if (response.statusCode != 200) return 'Haber akışı alınamadı (HTTP ' + response.statusCode.toString() + ').';
+      final xml = utf8.decode(response.bodyBytes,allowMalformed:true);
+      final items = RegExp(r'<item>(.*?)</item>',dotAll:true).allMatches(xml).take(8);
+      final lines = <String>[];
+      for (final match in items) {
+        final item = match.group(1) ?? '';
+        String tag(String name) {
+          final found = RegExp('<' + name + r'[^>]*>(.*?)</' + name + '>',dotAll:true).firstMatch(item);
+          return _decodeXml((found?.group(1) ?? '').replaceAll(RegExp(r'<[^>]+>'),'').trim());
+        }
+        final title = tag('title');
+        final link = tag('link');
+        final source = tag('source');
+        if (title.isNotEmpty) lines.add('• ' + title + (source.isEmpty ? '' : ' — ' + source) + '\n' + link);
+      }
+      if (lines.isEmpty) return 'Haber servisi yanıt verdi ancak haber bulunamadı.';
+      return 'CANLI HABERLER — ' + term + '\n' + lines.join('\n\n') + '\nKaynak: Google News RSS. Yayıncı ve haber tarihini bağlantıdan kontrol et.\nKontrol zamanı: ' + DateTime.now().toLocal().toString();
+    } catch (e) { return 'Canlı haberler alınamadı: ' + e.toString(); }
+  }
+
+  Future<String> _fetchLiveCommand(String question) async {
+    final q = question.trim();
+    final lower = q.toLowerCase();
+    if (lower.startsWith('/saat') || lower.startsWith('/zaman')) {
+      final now = DateTime.now();
+      return 'Cihazın yerel tarih ve saati: ' + now.toLocal().toString() + '\nSaat dilimi: ' + now.timeZoneName + ' (UTC' + now.timeZoneOffset.toString() + ')';
+    }
+    if (lower.startsWith('/haber')) return _fetchNews(q.replaceFirst(RegExp(r'^/haber\s*',caseSensitive:false),''));
+    if (lower.startsWith('/altin') || lower.startsWith('/kur') || lower.startsWith('/doviz') || lower.startsWith('/döviz')) return _fetchRatesAndGold();
+    if (lower.startsWith('/piyasa')) return _fetchMarket();
+    if (lower.startsWith('/canli')) {
+      final weather = await _fetchWeather(_weatherCity);
+      final rates = await _fetchRatesAndGold();
+      final market = await _fetchMarket();
+      final news = await _fetchNews('Türkiye gündem');
+      return weather + '\n\n' + rates + '\n\n' + market + '\n\n' + news + '\n\nPanel kontrol zamanı: ' + DateTime.now().toLocal().toString();
+    }
+    return '';
+  }
+
   String _weatherDescription(int code) {
     if (code == 0) return 'Açık';
     if (code <= 3) return 'Az bulutlu / parçalı bulutlu';
@@ -1187,7 +1281,10 @@ class _AsistanEkraniState extends State<AsistanEkrani> {
     if (question.toLowerCase().contains('json')) {
       prompt += '\n\nKullanıcı JSON istediğinde yalnızca geçerli JSON döndür; Markdown kod bloğu ekleme.';
     }
-    if (question.toLowerCase().startsWith('/hava')) {
+    final liveCommand = await _fetchLiveCommand(question);
+    if (liveCommand.isNotEmpty) {
+      prompt = '$prompt\n\n$liveCommand';
+    } else if (question.toLowerCase().startsWith('/hava')) {
       final city = question.replaceFirst(RegExp(r'^/hava\s*', caseSensitive: false), '').trim();
       prompt = '$prompt\n\n${await _fetchWeather(city)}';
     } else if (_needsLiveSearch(question)) {
