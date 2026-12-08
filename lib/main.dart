@@ -106,7 +106,7 @@ class _AsistanEkraniState extends State<AsistanEkrani> {
   List<String> _notes = [];
   List<String> _memories = [];
   bool _appUpdateLoading = false;
-  static final Uri _latestReleaseUri = Uri.https('api.github.com', '/repos/ibr61591-arch/Kisisel-asistan-/releases/latest');
+  static final Uri _latestReleaseUri = Uri.https('api.github.com', '/repos/ibr61591-arch/Kisisel-asistan-/releases', {'per_page': '20'});
   double _speechRate = 0.52;
   String _weatherCity = 'Kahramanmaraş';
 
@@ -198,8 +198,18 @@ class _AsistanEkraniState extends State<AsistanEkrani> {
     try {
       final response = await http.get(_latestReleaseUri, headers: {'Accept': 'application/vnd.github+json', 'Cache-Control': 'no-cache'}).timeout(const Duration(seconds: 20));
       if (response.statusCode != 200) throw Exception('Güncelleme kontrolü başarısız: ${response.statusCode}');
-      final release = jsonDecode(utf8.decode(response.bodyBytes));
-      if (release is! Map<String, dynamic>) throw const FormatException('Sürüm bilgisi geçersiz.');
+      final releases = jsonDecode(utf8.decode(response.bodyBytes));
+      if (releases is! List) throw const FormatException('Sürüm listesi geçersiz.');
+      final stableReleases = releases
+          .whereType<Map<String, dynamic>>()
+          .where((item) => item['draft'] != true && item['prerelease'] != true)
+          .toList()
+        ..sort((a, b) => _compareVersions(
+              (b['tag_name'] ?? '').toString(),
+              (a['tag_name'] ?? '').toString(),
+            ));
+      if (stableReleases.isEmpty) throw const FormatException('Yayınlanmış sürüm bulunamadı.');
+      final release = stableReleases.first;
       final tag = (release['tag_name'] ?? '').toString();
       final assets = release['assets'];
       if (tag.isEmpty || assets is! List) throw const FormatException('APK bilgisi bulunamadı.');
