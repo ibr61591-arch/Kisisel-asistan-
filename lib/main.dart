@@ -116,6 +116,11 @@ class _AsistanEkraniState extends State<AsistanEkrani> {
       'Fotoğrafları dikkatlice incele. Görmediğin ayrıntıları uydurma. İnternet arama sonuçları verildiyse tarih ve kaynak bağlamını belirt; sonuç yoksa güncelmiş gibi konuşma.';
 
   List<String> _quickPrompts = [
+    '/canli',
+    '/altin',
+    '/haber Türkiye gündem',
+    '/piyasa',
+    '/saat',
     '/ara Güncel altın ve dolar fiyatları',
     '/ara Bugün Türkiye gündeminde neler var?',
     '/hava Kahramanmaraş',
