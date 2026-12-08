@@ -180,7 +180,7 @@ jobs:
           s = gradle.read_text()
           if gradle.suffix == ".kts":
               if "import java.util.Properties" not in s:
-                  s = "import java.util.Properties\\n" + s
+                  s = "import java.util.Properties" + chr(10) + s
               block = '''
           val signingProps = Properties().apply {
               load(rootProject.file("key.properties").inputStream())
