@@ -255,7 +255,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          VERSION="$(sed -n 's/^version: \\([0-9.]*\\)+[0-9][0-9]*$/\\1/p' pubspec.yaml)"
+          VERSION="$(python3 -c 'import re; s=open("pubspec.yaml").read(); m=re.search(r"(?m)^version:\\s*([0-9]+(?:\\.[0-9]+)*)\\+[0-9]+\\s*$", s); print(m.group(1) if m else "")')"
           if [[ -z "$VERSION" ]]; then
             echo "::error::Could not read app version from pubspec.yaml"
             exit 1
