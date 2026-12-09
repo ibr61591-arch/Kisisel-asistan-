@@ -105,7 +105,7 @@ jobs:
           ]
           for permission in permissions:
               if permission not in s:
-                  s = s.replace("<application", permission + "\\n    <application", 1)
+                  s = s.replace("<application", permission + "\n    <application", 1)
 
           # Android 11+ package visibility: expose the system speech recognition service.
           queries = """    <queries>
