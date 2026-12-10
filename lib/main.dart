@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'package:crypto/crypto.dart';
 import 'package:http/http.dart' as http;
 
 import 'package:material_ui/material_ui.dart';
@@ -76,9 +77,6 @@ class AsistanEkrani extends StatefulWidget {
 }
 
 class _AsistanEkraniState extends State<AsistanEkrani> {
-  static const String _repoOwner = 'ibr61591-arch';
-  static const String _repoName = 'Kisisel-asistan-';
-  static const String _codeFilePath = 'lib/main.dart';
   static const FlutterSecureStorage _secureStorage = FlutterSecureStorage();
 
   static final Uri _remoteConfigUri = Uri.https(
@@ -101,7 +99,6 @@ class _AsistanEkraniState extends State<AsistanEkrani> {
   String _groqApiKey = '';
   String _provider = 'gemini';
   String _groqModel = 'openai/gpt-oss-20b';
-  String _githubToken = '';
   String _model = 'gemini-3.5-flash-lite';
   List<String> _notes = [];
   List<String> _memories = [];
@@ -309,8 +306,6 @@ class _AsistanEkraniState extends State<AsistanEkrani> {
       }
       final apkAssets = assets.whereType<Map<String, dynamic>>().where((asset) => (asset['name'] ?? '').toString().toLowerCase().endsWith('.apk')).toList();
       if (apkAssets.isEmpty) throw Exception('Son sürümde APK dosyası yok.');
-      final apkUrl = (apkAssets.first['browser_download_url'] ?? '').toString();
-      if (apkUrl.isEmpty) throw Exception('APK indirme adresi bulunamadı.');
       final releaseName = (release['name'] ?? tag).toString();
       if (!mounted) return;
       final shouldInstall = await showDialog<bool>(
@@ -326,9 +321,6 @@ class _AsistanEkraniState extends State<AsistanEkrani> {
         ),
       );
       if (shouldInstall != true || !mounted) return;
-      final download = await http.get(Uri.parse(apkUrl)).timeout(const Duration(minutes: 5));
-      if (download.statusCode != 200 || download.bodyBytes.isEmpty) throw Exception('APK indirilemedi: HTTP ${download.statusCode}');
-      final directory = await getTemporaryDirectory();
       final apkFile = File('${directory.path}/kisisel-asistan-$tag.apk');
       await apkFile.writeAsBytes(download.bodyBytes, flush: true);
       final result = await OpenFilex.open(apkFile.path, type: 'application/vnd.android.package-archive');
@@ -488,7 +480,7 @@ class _AsistanEkraniState extends State<AsistanEkrani> {
     final prefs = await SharedPreferences.getInstance();
     final geminiKey = await _readSecret(prefs, 'gemini_api_key');
     final groqKey = await _readSecret(prefs, 'groq_api_key');
-    final githubToken = await _readSecret(prefs, 'github_token');
+    try { await _secureStorage.delete(key: 'github_token'); } catch (_) {}
 
     if (!mounted) return;
 
@@ -499,7 +491,6 @@ class _AsistanEkraniState extends State<AsistanEkrani> {
       _groqModel = prefs.getString('groq_model') ?? 'openai/gpt-oss-20b';
       _notes = prefs.getStringList('assistant_notes') ?? [];
       _memories = prefs.getStringList('assistant_memories') ?? [];
-      _githubToken = githubToken;
       _model = prefs.getString('gemini_model') ?? 'gemini-3.5-flash-lite';
       _systemPrompt = prefs.getString('system_prompt') ?? _systemPrompt;
       _voiceReply = prefs.getBool('voice_reply') ?? true;
@@ -571,7 +562,6 @@ class _AsistanEkraniState extends State<AsistanEkrani> {
   Future<void> _settings() async {
     final key = TextEditingController(text: _apiKey);
     final groqKey = TextEditingController(text: _groqApiKey);
-    final ghToken = TextEditingController(text: _githubToken);
     final model = TextEditingController(text: _model);
     final prompt = TextEditingController(text: _systemPrompt);
 
@@ -618,14 +608,6 @@ class _AsistanEkraniState extends State<AsistanEkrani> {
                       ),
                       const SizedBox(height: 5),
                       Text('Not: Fotoğraf ve dosya analizi Gemini API anahtarını kullanır.', style: TextStyle(color: Colors.grey.shade500, fontSize: 12)),
-                      const SizedBox(height: 12),
-                      TextField(
-                        controller: ghToken,
-                        obscureText: true,
-                        decoration: const InputDecoration(
-                          labelText: 'GitHub Token (Kendini Geliştir)',
-                        ),
-                      ),
                       const SizedBox(height: 12),
                       TextField(
                         controller: model,
@@ -688,7 +670,6 @@ class _AsistanEkraniState extends State<AsistanEkrani> {
 
                       final newKey = key.text.trim();
                       final newGroqKey = groqKey.text.trim();
-                      final newGh = ghToken.text.trim();
                       final newModel = model.text.trim().isEmpty
                           ? 'gemini-3.5-flash-lite'
                           : model.text.trim();
@@ -705,13 +686,8 @@ class _AsistanEkraniState extends State<AsistanEkrani> {
                           key: 'groq_api_key',
                           value: newGroqKey,
                         );
-                        await _secureStorage.write(
-                          key: 'github_token',
-                          value: newGh,
-                        );
                         await prefs.remove('gemini_api_key');
                         await prefs.remove('groq_api_key');
-                        await prefs.remove('github_token');
                       } catch (e) {
                         if (ctx.mounted) {
                           ScaffoldMessenger.of(ctx).showSnackBar(
@@ -737,7 +713,6 @@ class _AsistanEkraniState extends State<AsistanEkrani> {
                         _groqApiKey = newGroqKey;
                         _provider = provider;
                         _groqModel = 'openai/gpt-oss-20b';
-                        _githubToken = newGh;
                         _model = newModel;
                         _systemPrompt = newPrompt;
                         _voiceReply = voice;
@@ -759,210 +734,8 @@ class _AsistanEkraniState extends State<AsistanEkrani> {
     } finally {
       key.dispose();
       groqKey.dispose();
-      ghToken.dispose();
       model.dispose();
       prompt.dispose();
-    }
-  }
-  Future<void> _showSelfImproveDialog() async {
-    if (_loading || _selfCoding) return;
-
-    if (_githubToken.trim().isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Önce Ayarlar bölümünden GitHub Token eklemelisin.'),
-        ),
-      );
-      _settings();
-      return;
-    }
-
-    final featureController = TextEditingController();
-
-    final request = await showDialog<String>(
-      context: context,
-      builder: (ctx) {
-        return AlertDialog(
-          backgroundColor: panel,
-          title: const Row(
-            children: [
-              Icon(Icons.auto_fix_high, color: gold),
-              SizedBox(width: 8),
-              Text('Kendini Geliştir'),
-            ],
-          ),
-          content: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              const Text(
-                'Uygulamaya hangi yeni özelliği eklemek istiyorsun? Asistan mevcut kodunu okuyup güncelleyecek ve doğrudan GitHub depona yazacak.',
-                style: TextStyle(fontSize: 13),
-              ),
-              const SizedBox(height: 12),
-              TextField(
-                controller: featureController,
-                autofocus: true,
-                maxLines: 4,
-                decoration: const InputDecoration(
-                  hintText:
-                      'Örn: Üst bara tüm sohbeti tek tıkla kopyalama butonu ekle...',
-                ),
-              ),
-            ],
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(ctx),
-              child: const Text('İptal'),
-            ),
-            FilledButton(
-              style: FilledButton.styleFrom(
-                backgroundColor: gold,
-                foregroundColor: Colors.black,
-              ),
-              onPressed: () {
-                Navigator.pop(ctx, featureController.text);
-              },
-              child: const Text('Kodu Yaz & Gönder'),
-            ),
-          ],
-        );
-      },
-    );
-
-    featureController.dispose();
-
-    if (request == null || request.trim().isEmpty || !mounted) return;
-    await _runSelfImprove(request.trim());
-  }
-
-  Future<void> _runSelfImprove(String featureRequest) async {
-    setState(() {
-      _selfCoding = true;
-      _messages.add({
-        'role': 'user',
-        'text': '[Kendini Geliştir]: $featureRequest',
-      });
-      _messages.add({
-        'role': 'assistant',
-        'text': '1/3: GitHub deposundan mevcut kod okunuyor...',
-      });
-    });
-
-    final msgIndex = _messages.length - 1;
-    _toBottom();
-
-    try {
-      final apiUri = Uri.https(
-        'api.github.com',
-        '/repos/$_repoOwner/$_repoName/contents/$_codeFilePath',
-      );
-
-      final headers = {
-        'Authorization': 'Bearer ${_githubToken.trim()}',
-        'Accept': 'application/vnd.github+json',
-        'X-GitHub-Api-Version': '2022-11-28',
-      };
-
-      final getRes = await http
-          .get(apiUri, headers: headers)
-          .timeout(const Duration(seconds: 20));
-
-      if (getRes.statusCode != 200) {
-        throw Exception('GitHub dosya okuma hatası: ${getRes.statusCode}');
-      }
-
-      final fileJson = jsonDecode(getRes.body) as Map<String, dynamic>;
-      final sha = fileJson['sha'] as String;
-      final rawContent = (fileJson['content'] as String).replaceAll('\n', '');
-      final currentCode = utf8.decode(base64Decode(rawContent));
-
-      if (!mounted) return;
-      setState(() {
-        _messages[msgIndex]['text'] =
-            '2/3: Google araştırılıyor ve yeni kod yazılıyor (30-60 sn sürebilir)...';
-      });
-      _toBottom();
-
-      final ai = GenerativeModel(
-        model: _model.trim(),
-        apiKey: _apiKey.trim(),
-      );
-
-      final codingPrompt =
-          'Sen kıdemli bir Flutter geliştiricisisin. Aşağıda lib/main.dart dosyasının tam kodu var.\n'
-          'Kullanıcının yeni özellik isteği: "$featureRequest"\n'
-          'Kurallar:\n'
-          '1. Mevcut hiçbir özelliği bozmadan ve silmeden yeni özelliği koda entegre et.\n'
-          '2. Ekstra pubspec.yaml paketi gerektirmeyen yerleşik Flutter kodları kullan.\n'
-          '3. SADECE ve SADECE lib/main.dart dosyasının yeni tam Dart kodunu döndür. Açıklama veya markdown bloğu ekleme.\n\n'
-          'MEVCUT KOD:\n$currentCode';
-
-      final response = await ai
-          .generateContent([Content.text(codingPrompt)])
-          .timeout(const Duration(seconds: 120));
-
-      var newCode = (response.text ?? '').trim();
-      final lines = newCode.split('\n');
-      if (lines.isNotEmpty && lines.first.trim().startsWith('```')) {
-        lines.removeAt(0);
-      }
-      if (lines.isNotEmpty && lines.last.trim().startsWith('```')) {
-        lines.removeLast();
-      }
-      newCode = lines.join('\n').trim();
-
-      if (newCode.length < 1500 ||
-          !newCode.contains('void main()') ||
-          !newCode.endsWith('}')) {
-        throw Exception(
-          'Üretilen kod eksik kaldı, deponun bozulmaması için iptal edildi.',
-        );
-      }
-
-      if (!mounted) return;
-      setState(() {
-        _messages[msgIndex]['text'] =
-            '3/3: Yeni kod GitHub deposuna kaydediliyor...';
-      });
-      _toBottom();
-
-      final putBody = jsonEncode({
-        'message': 'AI Self-Update: $featureRequest',
-        'content': base64Encode(utf8.encode(newCode)),
-        'sha': sha,
-      });
-
-      final putRes = await http
-          .put(apiUri, headers: headers, body: putBody)
-          .timeout(const Duration(seconds: 25));
-
-      if (putRes.statusCode != 200 && putRes.statusCode != 201) {
-        throw Exception('GitHub yazma hatası: ${putRes.statusCode}');
-      }
-
-      const successMsg =
-          'İşlem Tamam! Yeni özellik kodlandı ve GitHub depona (lib/main.dart) başarıyla yazıldı.\n\nŞimdi Codemagic üzerinden yeni APK derlemesini başlatıp kurabilirsin!';
-
-      if (!mounted) return;
-      setState(() {
-        _messages[msgIndex]['text'] = successMsg;
-        _selfCoding = false;
-      });
-
-      await _saveHistory();
-      _toBottom();
-      await _speakText(
-        'Yeni özellik kodlandı ve GitHub depona yazıldı. APK derleyip kurabilirsin.',
-      );
-    } catch (e) {
-      if (!mounted) return;
-      setState(() {
-        _messages[msgIndex]['text'] = 'Kendini geliştirme başarısız oldu: $e';
-        _selfCoding = false;
-      });
-      await _saveHistory();
     }
   }
   bool _needsLiveSearch(String question) {
@@ -2097,20 +1870,6 @@ class _AsistanEkraniState extends State<AsistanEkrani> {
             tooltip: 'GitHub son sürümünü incele',
             onPressed: _checkGithubLatestRelease,
             icon: const Icon(Icons.code, color: gold),
-          ),
-          IconButton(
-            tooltip: 'Kendini Geliştir (Kod Yaz)',
-            onPressed: (_loading || _selfCoding) ? null : _showSelfImproveDialog,
-            icon: _selfCoding
-                ? const SizedBox(
-                    width: 20,
-                    height: 20,
-                    child: CircularProgressIndicator(
-                      strokeWidth: 2,
-                      color: gold,
-                    ),
-                  )
-                : const Icon(Icons.auto_fix_high, color: gold),
           ),
           IconButton(
             tooltip: 'Uygulama güncellemesini kontrol et',
