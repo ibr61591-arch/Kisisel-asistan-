@@ -2,7 +2,7 @@ name: kisisel_asistan
 description: Kişisel AI Asistan Flutter uygulaması
 publish_to: 'none'
 
-version: 2.7.3+11
+version: 2.7.4+12
 
 environment:
   sdk: '>=3.13.0 <4.0.0'
@@ -23,6 +23,7 @@ dependencies:
   open_filex: ^4.7.0
   package_info_plus: ^8.3.1
   flutter_secure_storage: ^10.3.2
+  crypto: ^3.0.6
 
 dev_dependencies:
   flutter_test:
