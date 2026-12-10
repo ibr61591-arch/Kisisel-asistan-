@@ -102,7 +102,7 @@ class _AsistanEkraniState extends State<AsistanEkrani> {
   List<String> _notes = [];
   List<String> _memories = [];
   bool _appUpdateLoading = false;
-  static final Uri _latestReleaseUri = Uri.https('api.github.com', '/repos/ibr61591-arch/Kisisel-asistan-/releases', {'per_page': '20'});
+  static final Uri _latestReleaseUri = Uri.https('api.github.com', '/repos/ibr61591-arch/Kisisel-asistan-releases/releases', {'per_page': '20'});
   double _speechRate = 0.48;
   String _weatherCity = 'Kahramanmaraş';
 
