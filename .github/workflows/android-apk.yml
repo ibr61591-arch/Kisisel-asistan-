@@ -303,9 +303,20 @@ jobs:
           name: kisisel-asistan-release-apk
           path: dist
 
-      - name: Publish latest APK release
+      - name: Verify release publishing secret
+        env:
+          RELEASES_TOKEN: ${{ secrets.RELEASES_TOKEN }}
+        run: |
+          if [[ -z "$RELEASES_TOKEN" ]]; then
+            echo "::error::RELEASES_TOKEN secret is missing. Add a fine-grained token with Contents: Read and write access to ibr61591-arch/Kisisel-asistan-releases."
+            exit 1
+          fi
+
+      - name: Publish latest APK to public releases repository
         uses: softprops/action-gh-release@v2
         with:
+          repository: ibr61591-arch/Kisisel-asistan-releases
+          token: ${{ secrets.RELEASES_TOKEN }}
           tag_name: v${{ needs.android.outputs.version }}
           name: Kişisel AI Asistan ${{ needs.android.outputs.version }}
           target_commitish: main
