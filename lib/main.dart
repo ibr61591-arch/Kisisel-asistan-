@@ -59,7 +59,7 @@ class AsistanApp extends StatelessWidget {
           ),
           focusedBorder: OutlineInputBorder(
             borderRadius: BorderRadius.circular(16),
-            borderSide: const BorderSide(color: gold),
+            borderSide: const BorderSide(color:gold),
           ),
         ),
       ),
@@ -107,11 +107,12 @@ class _AsistanEkraniState extends State<AsistanEkrani> {
   List<String> _memories = [];
   bool _appUpdateLoading = false;
   static final Uri _latestReleaseUri = Uri.https('api.github.com', '/repos/ibr61591-arch/Kisisel-asistan-/releases', {'per_page': '20'});
-  double _speechRate = 0.52;
+  double _speechRate = 0.48;
   String _weatherCity = 'Kahramanmaraş';
 
   String _systemPrompt =
-      'Sen Türkçe konuşan, açık, doğru ve yardımcı bir kişisel yapay zeka asistanısın. '
+      'Sen Türkçe konuşan, samimi, sıcakkanlı, empati kurabilen ve karşısındaki insanla doğal bir sohbetteymiş gibi konuşan bir kişisel yapay zeka asistanısın. '
+      'Robotik ifadelerden, aşırı resmi kalıplardan kaçın. '
       'Güncel bilgiler, haberler, hava durumu ve fiyatlar için Google Arama aracını kullan. '
       'Fotoğrafları dikkatlice incele. Görmediğin ayrıntıları uydurma. İnternet arama sonuçları verildiyse tarih ve kaynak bağlamını belirt; sonuç yoksa güncelmiş gibi konuşma.';
 
@@ -157,10 +158,18 @@ class _AsistanEkraniState extends State<AsistanEkrani> {
   }
 
   String _cleanTextForSpeech(String text) {
-    return text
+    String cleaned = text
         .replaceAll(RegExp(r'[*#_`~>]'), '')
         .replaceAll(RegExp(r'\s+'), ' ')
         .trim();
+
+    cleaned = cleaned
+        .replaceAll('...', ',, ')
+        .replaceAll('!', '! ')
+        .replaceAll('?', '? ')
+        .replaceAll('.', '. ');
+
+    return cleaned;
   }
 
   Future<void> _speakText(String text) async {
@@ -168,6 +177,7 @@ class _AsistanEkraniState extends State<AsistanEkrani> {
     final clean = _cleanTextForSpeech(text);
     if (clean.isNotEmpty) {
       await _tts.setSpeechRate(_speechRate);
+      await _tts.setPitch(1.03);
       await _tts.speak(clean);
     }
   }
@@ -383,7 +393,6 @@ class _AsistanEkraniState extends State<AsistanEkrani> {
         return secureValue;
       }
     } catch (_) {
-      // Secure storage geçici olarak erişilemezse eski değeri kaybetme.
       return prefs.getString(key) ?? '';
     }
 
@@ -392,9 +401,7 @@ class _AsistanEkraniState extends State<AsistanEkrani> {
       try {
         await _secureStorage.write(key: key, value: legacyValue);
         await prefs.remove(key);
-      } catch (_) {
-        // Sonraki açılışta yeniden taşımayı denemek için eski değeri bırak.
-      }
+      } catch (_) {}
     }
     return legacyValue;
   }
@@ -418,7 +425,7 @@ class _AsistanEkraniState extends State<AsistanEkrani> {
       _model = prefs.getString('gemini_model') ?? 'gemini-3.5-flash-lite';
       _systemPrompt = prefs.getString('system_prompt') ?? _systemPrompt;
       _voiceReply = prefs.getBool('voice_reply') ?? true;
-      _speechRate = prefs.getDouble('speech_rate') ?? 0.52;
+      _speechRate = prefs.getDouble('speech_rate') ?? 0.48;
       _weatherCity = prefs.getString('weather_city') ?? 'Kahramanmaraş';
 
       final savedQuick = prefs.getStringList('quick_prompts');
@@ -441,6 +448,7 @@ class _AsistanEkraniState extends State<AsistanEkrani> {
 
     await _tts.setLanguage('tr-TR');
     await _tts.setSpeechRate(_speechRate);
+    await _tts.setPitch(1.03);
     await _checkRemoteSettings(showMessage: false);
     await _checkAppUpdate(showMessage: false);
 
@@ -1360,7 +1368,6 @@ class _AsistanEkraniState extends State<AsistanEkrani> {
         throw Exception('Dosya okunamadı. Lütfen tekrar seç.');
       }
 
-      // Gemini inline dosya gönderimi için boyutu sınırlı tutuyoruz.
       if (bytes.length > 15 * 1024 * 1024) {
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(content: Text('Dosya 15 MB sınırını aşıyor.')),
