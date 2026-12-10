@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'package:crypto/crypto.dart';
 import 'package:http/http.dart' as http;
 
 import 'package:material_ui/material_ui.dart';
@@ -1135,7 +1136,7 @@ class _AsistanEkraniState extends State<AsistanEkrani> {
   Future<void> _send([String? value]) async {
     final question = (value ?? _input.text).trim();
 
-    if (question.isEmpty || _loading || false) return;
+    if (question.isEmpty || _loading) return;
 
     final lowerQuestion = question.toLowerCase();
     if (lowerQuestion.startsWith('/hatirla ') || lowerQuestion.startsWith('/hatırla ') || lowerQuestion.startsWith('bunu hatırla') || lowerQuestion == '/hafiza' || lowerQuestion == '/hafıza' || lowerQuestion.startsWith('/unut ')) {
@@ -1218,7 +1219,7 @@ class _AsistanEkraniState extends State<AsistanEkrani> {
   }
 
   Future<void> _pickAndSendFile() async {
-    if (_loading || false) return;
+    if (_loading) return;
 
     try {
       final result = await FilePicker.platform.pickFiles(
@@ -1323,7 +1324,7 @@ class _AsistanEkraniState extends State<AsistanEkrani> {
     String fileName,
     String question,
   ) async {
-    if (_loading || false) return;
+    if (_loading) return;
     if (_apiKey.trim().isEmpty) {
       if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Dosya analizi Gemini üzerinden çalışıyor. Ayarlara Gemini API anahtarı ekle.')));
       return;
@@ -1372,7 +1373,7 @@ class _AsistanEkraniState extends State<AsistanEkrani> {
   }
 
   Future<void> _showImageOptions() async {
-    if (_loading || false) return;
+    if (_loading) return;
 
     await showModalBottomSheet<void>(
       context: context,
@@ -1434,7 +1435,7 @@ class _AsistanEkraniState extends State<AsistanEkrani> {
   }
 
   Future<void> _pickImage(ImageSource source) async {
-    if (_loading || false) return;
+    if (_loading) return;
 
     try {
       final XFile? picked = await _picker.pickImage(
@@ -1526,7 +1527,7 @@ class _AsistanEkraniState extends State<AsistanEkrani> {
     String mimeType,
     String question,
   ) async {
-    if (_loading || false) return;
+    if (_loading) return;
     if (_apiKey.trim().isEmpty) {
       if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Görsel analizi Gemini üzerinden çalışıyor. Ayarlara Gemini API anahtarı ekle.')));
       return;
@@ -1713,7 +1714,7 @@ class _AsistanEkraniState extends State<AsistanEkrani> {
 
     final canRetry = !isUser &&
         !_loading &&
-        !false &&
+        
         index > 0 &&
         _messages[index - 1]['role'] == 'user' &&
         (_messages[index - 1]['image'] ?? '').isEmpty &&
@@ -2013,13 +2014,13 @@ class _AsistanEkraniState extends State<AsistanEkrani> {
                     },
                   ),
           ),
-          if (_loading || false)
+          if (_loading)
             Column(
               children: [
                 const LinearProgressIndicator(minHeight: 2, color: gold, backgroundColor: panel),
                 Padding(
                   padding: const EdgeInsets.symmetric(vertical: 5),
-                  child: Text(false ? 'Kod güncelleniyor...' : 'Asistan düşünüyor...', style: TextStyle(color: Colors.grey.shade500, fontSize: 11)),
+                  child: Text('Asistan düşünüyor...', style: TextStyle(color: Colors.grey.shade500, fontSize: 11)),
                 ),
               ],
             ),
@@ -2045,7 +2046,7 @@ class _AsistanEkraniState extends State<AsistanEkrani> {
                 crossAxisAlignment: CrossAxisAlignment.end,
                 children: [
                   IconButton.filledTonal(
-                    onPressed: (_loading || false) ? null : _listen,
+                    onPressed: (_loading) ? null : _listen,
                     style: IconButton.styleFrom(
                       backgroundColor:
                           _listening ? Colors.red.shade900 : panel,
@@ -2058,7 +2059,7 @@ class _AsistanEkraniState extends State<AsistanEkrani> {
                   IconButton.filledTonal(
                     tooltip: 'Fotoğraf ekle',
                     onPressed:
-                        (_loading || false) ? null : _showImageOptions,
+                        (_loading) ? null : _showImageOptions,
                     style: IconButton.styleFrom(
                       backgroundColor: panel,
                       foregroundColor: gold,
@@ -2068,7 +2069,7 @@ class _AsistanEkraniState extends State<AsistanEkrani> {
                   IconButton.filledTonal(
                     tooltip: 'Dosya gönder',
                     onPressed:
-                        (_loading || false) ? null : _pickAndSendFile,
+                        (_loading) ? null : _pickAndSendFile,
                     style: IconButton.styleFrom(
                       backgroundColor: panel,
                       foregroundColor: gold,
