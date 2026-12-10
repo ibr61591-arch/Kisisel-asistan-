@@ -101,6 +101,13 @@ jobs:
           from pathlib import Path
           p = Path("android/app/src/main/AndroidManifest.xml")
           s = p.read_text()
+
+          # Keep private app data out of Android cloud/device backups.
+          if 'android:allowBackup=' in s:
+              s = re.sub(r'android:allowBackup="[^"]*"', 'android:allowBackup="false"', s, count=1)
+          else:
+              s = s.replace("<application", '<application android:allowBackup="false"', 1)
+
           permissions = [
               '<uses-permission android:name="android.permission.INTERNET"/>',
               '<uses-permission android:name="android.permission.ACCESS_NETWORK_STATE"/>',
