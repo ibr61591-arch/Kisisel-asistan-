@@ -202,6 +202,84 @@ class _AsistanEkraniState extends State<AsistanEkrani> {
     return 0;
   }
 
+  Future<void> _checkGithubLatestRelease() async {
+    try {
+      final response = await http.get(_latestReleaseUri, headers: {'Accept': 'application/vnd.github+json', 'Cache-Control': 'no-cache'}).timeout(const Duration(seconds: 20));
+      if (response.statusCode != 200) throw Exception('GitHub son sürüm bilgisi alınamadı: ${response.statusCode}');
+      final releases = jsonDecode(utf8.decode(response.bodyBytes));
+      if (releases is! List) throw const FormatException('Sürüm listesi geçersiz.');
+      final stableReleases = releases
+          .whereType<Map<String, dynamic>>()
+          .where((item) => item['draft'] != true && item['prerelease'] != true)
+          .toList()
+        ..sort((a, b) => _compareVersions(
+              (b['tag_name'] ?? '').toString(),
+              (a['tag_name'] ?? '').toString(),
+            ));
+      if (stableReleases.isEmpty) throw const FormatException('Yayınlanmış sürüm bulunamadı.');
+      final release = stableReleases.first;
+      final tag = (release['tag_name'] ?? '').toString();
+      final name = (release['name'] ?? tag).toString();
+      final body = (release['body'] ?? 'Açıklama girilmemiş.').toString();
+      final publishedAt = (release['published_at'] ?? '').toString();
+      final htmlUrl = (release['html_url'] ?? '').toString();
+
+      if (!mounted) return;
+      await showDialog(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          backgroundColor: panel,
+          title: Row(
+            children: [
+              const Icon(Icons.new_releases, color: gold),
+              const SizedBox(width: 8),
+              Expanded(child: Text('Son Sürüm: $name', overflow: TextOverflow.ellipsis)),
+            ],
+          ),
+          content: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text('Tag / Sürüm: $tag', style: const TextStyle(fontWeight: FontWeight.bold, color: gold)),
+                if (publishedAt.isNotEmpty) ...[
+                  const SizedBox(height: 4),
+                  Text('Yayınlanma Tarihi: ${publishedAt.split('T').first}', style: TextStyle(color: Colors.grey.shade400, fontSize: 12)),
+                ],
+                const SizedBox(height: 12),
+                const Text('Sürüm Notları:', style: TextStyle(fontWeight: FontWeight.bold)),
+                const SizedBox(height: 6),
+                Container(
+                  padding: const EdgeInsets.all(10),
+                  decoration: BoxDecoration(
+                    color: bg,
+                    borderRadius: BorderRadius.circular(8),
+                    border: Border.all(color: gold.withValues(alpha: 0.2)),
+                  ),
+                  child: SelectableText(body, style: const TextStyle(fontSize: 13)),
+                ),
+                if (htmlUrl.isNotEmpty) ...[
+                  const SizedBox(height: 12),
+                  Text('Bağlantı: $htmlUrl', style: TextStyle(color: Colors.blue.shade300, fontSize: 12)),
+                ]
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx),
+              child: const Text('Kapat'),
+            ),
+          ],
+        ),
+      );
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Son sürüm incelenemedi: $e')));
+      }
+    }
+  }
+
   Future<void> _checkAppUpdate({bool showMessage = true}) async {
     if (_appUpdateLoading) return;
     setState(() => _appUpdateLoading = true);
@@ -545,7 +623,7 @@ class _AsistanEkraniState extends State<AsistanEkrani> {
                         controller: ghToken,
                         obscureText: true,
                         decoration: const InputDecoration(
-                          labelText: 'GitHub Token (Kendini Geliştirme)',
+                          labelText: 'GitHub Token (Kendini Geliştir)',
                         ),
                       ),
                       const SizedBox(height: 12),
@@ -2015,6 +2093,11 @@ class _AsistanEkraniState extends State<AsistanEkrani> {
               onPressed: _stopSpeaking,
               icon: const Icon(Icons.volume_off, color: Colors.redAccent),
             ),
+          IconButton(
+            tooltip: 'GitHub son sürümünü incele',
+            onPressed: _checkGithubLatestRelease,
+            icon: const Icon(Icons.code, color: gold),
+          ),
           IconButton(
             tooltip: 'Kendini Geliştir (Kod Yaz)',
             onPressed: (_loading || _selfCoding) ? null : _showSelfImproveDialog,
