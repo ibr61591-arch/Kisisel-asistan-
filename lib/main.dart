@@ -2096,8 +2096,7 @@ class _AsistanEkraniState extends State<AsistanEkrani> {
                   const SizedBox(width: 6),
                   IconButton.filled(
                     tooltip: _loading ? 'Durdur' : 'Gönder',
-                    onPressed:
-                        false ? null : (_loading ? _cancelLoading : _send),
+                    onPressed: _loading ? _cancelLoading : _send,
                     style: IconButton.styleFrom(
                       backgroundColor: _loading ? Colors.redAccent : gold,
                       foregroundColor: _loading ? Colors.white : Colors.black,
