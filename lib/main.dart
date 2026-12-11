@@ -534,6 +534,9 @@ class _AsistanEkraniState extends State<AsistanEkrani> {
       }
     });
 
+    // Remove any legacy image payloads from previously saved chat history.
+    await _saveHistory();
+
     await _tts.setLanguage('tr-TR');
     await _tts.setSpeechRate(_speechRate);
     await _tts.setPitch(1.03);
