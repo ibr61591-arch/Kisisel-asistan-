@@ -11,7 +11,6 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:speech_to_text/speech_to_text.dart' as stt;
 import 'package:flutter_tts/flutter_tts.dart';
-import 'package:image_picker/image_picker.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:open_filex/open_filex.dart';
@@ -90,7 +89,6 @@ class _AsistanEkraniState extends State<AsistanEkrani> {
   final _scroll = ScrollController();
   final _speech = stt.SpeechToText();
   final _tts = FlutterTts();
-  final _picker = ImagePicker();
 
   final List<Map<String, String>> _messages = [];
 
@@ -110,7 +108,7 @@ class _AsistanEkraniState extends State<AsistanEkrani> {
       'Sen Türkçe konuşan, samimi, sıcakkanlı, empati kurabilen ve karşısındaki insanla doğal bir sohbetteymiş gibi konuşan bir kişisel yapay zeka asistanısın. '
       'Robotik ifadelerden, aşırı resmi kalıplardan kaçın. '
       'Güncel bilgiler, haberler, hava durumu ve fiyatlar için Google Arama aracını kullan. '
-      'Fotoğrafları dikkatlice incele. Görmediğin ayrıntıları uydurma. İnternet arama sonuçları verildiyse tarih ve kaynak bağlamını belirt; sonuç yoksa güncelmiş gibi konuşma.';
+      'İnternet arama sonuçları verildiyse tarih ve kaynak bağlamını belirt; sonuç yoksa güncelmiş gibi konuşma.';
 
   List<String> _quickPrompts = [
     '/canli',
@@ -521,9 +519,15 @@ class _AsistanEkraniState extends State<AsistanEkrani> {
       if (raw != null) {
         try {
           final decoded = jsonDecode(raw) as List;
-          _messages.addAll(
-            decoded.map((e) => Map<String, String>.from(e)),
-          );
+          _messages.addAll(decoded.map((e) {
+            final item = Map<String, String>.from(e);
+            return <String, String>{
+              if (item['role'] != null) 'role': item['role']!,
+              if (item['text'] != null) 'text': item['text']!,
+              if (item['fileName'] != null) 'fileName': item['fileName']!,
+              if (item['fileMime'] != null) 'fileMime': item['fileMime']!,
+            };
+          }));
         } catch (_) {
           _messages.clear();
         }
@@ -550,26 +554,11 @@ class _AsistanEkraniState extends State<AsistanEkrani> {
         ? _messages.sublist(_messages.length - 100)
         : _messages;
 
-    var savedImageCharacters = 0;
-    final history = trimmed.map((message) {
-      final imageData = message['image'];
-      final keepImage = imageData != null &&
-          imageData.isNotEmpty &&
-          imageData.length <= 1000000 &&
-          savedImageCharacters + imageData.length <= 3000000;
-
-      if (keepImage) {
-        savedImageCharacters += imageData.length;
-      }
-
-      return {
-        'role': message['role'] ?? '',
-        'text': message['text'] ?? '',
-        if (message['fileName'] != null) 'fileName': message['fileName']!,
-        if (message['fileMime'] != null) 'fileMime': message['fileMime']!,
-        if (keepImage) 'image': imageData,
-        if (keepImage && message['mime'] != null) 'mime': message['mime']!,
-      };
+    final history = trimmed.map((message) => {
+      'role': message['role'] ?? '',
+      'text': message['text'] ?? '',
+      if (message['fileName'] != null) 'fileName': message['fileName']!,
+      if (message['fileMime'] != null) 'fileMime': message['fileMime']!,
     }).toList();
 
     await prefs.setString('chat_history', jsonEncode(history));
@@ -622,7 +611,7 @@ class _AsistanEkraniState extends State<AsistanEkrani> {
                         decoration: const InputDecoration(labelText: 'Groq API anahtarı (ücretsiz katman)'),
                       ),
                       const SizedBox(height: 5),
-                      Text('Not: Fotoğraf ve dosya analizi Gemini API anahtarını kullanır.', style: TextStyle(color: Colors.grey.shade500, fontSize: 12)),
+                      Text('Belge analizi Gemini API anahtarını kullanır.', style: TextStyle(color: Colors.grey.shade500, fontSize: 12)),
                       const SizedBox(height: 12),
                       TextField(
                         controller: model,
@@ -1372,223 +1361,6 @@ class _AsistanEkraniState extends State<AsistanEkrani> {
     if (!_cancelRequested) await _speakText(answer);
   }
 
-  Future<void> _showImageOptions() async {
-    if (_loading) return;
-
-    await showModalBottomSheet<void>(
-      context: context,
-      backgroundColor: panel,
-      builder: (ctx) {
-        return SafeArea(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              const Padding(
-                padding: EdgeInsets.all(16),
-                child: Text(
-                  'Fotoğraf ekle',
-                  style: TextStyle(
-                    fontSize: 18,
-                    fontWeight: FontWeight.bold,
-                  ),
-                ),
-              ),
-              ListTile(
-                leading: const Icon(Icons.photo_library, color: gold),
-                title: const Text('Galeriden seç'),
-                onTap: () {
-                  Navigator.pop(ctx);
-                  _pickImage(ImageSource.gallery);
-                },
-              ),
-              ListTile(
-                leading: const Icon(Icons.camera_alt, color: gold),
-                title: const Text('Kamerayla fotoğraf çek'),
-                onTap: () {
-                  Navigator.pop(ctx);
-                  _pickImage(ImageSource.camera);
-                },
-              ),
-              const SizedBox(height: 10),
-            ],
-          ),
-        );
-      },
-    );
-  }
-
-  String _getMimeType(String path) {
-    final extension = path.split('.').last.toLowerCase();
-
-    switch (extension) {
-      case 'png':
-        return 'image/png';
-      case 'webp':
-        return 'image/webp';
-      case 'gif':
-        return 'image/gif';
-      case 'heic':
-        return 'image/heic';
-      default:
-        return 'image/jpeg';
-    }
-  }
-
-  Future<void> _pickImage(ImageSource source) async {
-    if (_loading) return;
-
-    try {
-      final XFile? picked = await _picker.pickImage(
-        source: source,
-        imageQuality: 80,
-        maxWidth: 1600,
-        maxHeight: 1600,
-      );
-
-      if (picked == null || !mounted) return;
-
-      final bytes = await picked.readAsBytes();
-      final mimeType = _getMimeType(picked.path);
-
-      if (!mounted) return;
-
-      final questionController = TextEditingController();
-
-      final question = await showDialog<String>(
-        context: context,
-        builder: (ctx) {
-          return AlertDialog(
-            backgroundColor: panel,
-            title: const Text('Fotoğrafı incele'),
-            content: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                ClipRRect(
-                  borderRadius: BorderRadius.circular(12),
-                  child: Image.memory(
-                    bytes,
-                    height: 180,
-                    width: double.infinity,
-                    fit: BoxFit.cover,
-                  ),
-                ),
-                const SizedBox(height: 14),
-                TextField(
-                  controller: questionController,
-                  autofocus: true,
-                  maxLines: 3,
-                  decoration: const InputDecoration(
-                    hintText: 'Bu fotoğraf hakkında ne öğrenmek istiyorsun?',
-                  ),
-                ),
-              ],
-            ),
-            actions: [
-              TextButton(
-                onPressed: () => Navigator.pop(ctx),
-                child: const Text('İptal'),
-              ),
-              FilledButton(
-                style: FilledButton.styleFrom(
-                  backgroundColor: gold,
-                  foregroundColor: Colors.black,
-                ),
-                onPressed: () {
-                  Navigator.pop(ctx, questionController.text);
-                },
-                child: const Text('Gönder'),
-              ),
-            ],
-          );
-        },
-      );
-
-      questionController.dispose();
-
-      if (question == null || !mounted) return;
-
-      final prompt = question.trim().isEmpty
-          ? 'Bu fotoğrafı ayrıntılı şekilde incele ve bana açıkla.'
-          : question.trim();
-
-      await _sendImage(bytes, mimeType, prompt);
-    } catch (e) {
-      if (!mounted) return;
-
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text('Fotoğraf alınamadı: $e'),
-        ),
-      );
-    }
-  }
-  Future<void> _sendImage(
-    Uint8List bytes,
-    String mimeType,
-    String question,
-  ) async {
-    if (_loading) return;
-    if (_apiKey.trim().isEmpty) {
-      if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Görsel analizi Gemini üzerinden çalışıyor. Ayarlara Gemini API anahtarı ekle.')));
-      return;
-    }
-
-    await _stopSpeaking();
-
-    setState(() {
-      _messages.add({
-        'role': 'user',
-        'text': question,
-        'image': base64Encode(bytes),
-        'mime': mimeType,
-      });
-      _messages.add({
-        'role': 'assistant',
-        'text': '...',
-      });
-      _loading = true;
-      _cancelRequested = false;
-    });
-
-    final assistantIndex = _messages.length - 1;
-    _toBottom();
-
-    final prompt =
-        '${_makePrompt(question)}\n\nKullanıcı ayrıca bir fotoğraf gönderdi. '
-        'Fotoğrafı incele ve sorusuna fotoğrafa dayanarak cevap ver. '
-        'Görselde seçilemeyen ayrıntılar hakkında kesin konuşma.';
-
-    final content = Content.multi([
-      TextPart(prompt),
-      DataPart(mimeType, bytes),
-    ]);
-
-    final answer = await _generateStream(
-      content,
-      (partial) {
-        if (!mounted || _cancelRequested) return;
-        setState(() {
-          _messages[assistantIndex]['text'] = partial;
-        });
-        _toBottom();
-      },
-    );
-
-    if (!mounted) return;
-
-    setState(() {
-      _messages[assistantIndex]['text'] = answer;
-      _loading = false;
-    });
-
-    await _saveHistory();
-    _toBottom();
-
-    if (!_cancelRequested) {
-      await _speakText(answer);
-    }
-  }
-
   void _toBottom() {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!_scroll.hasClients) return;
@@ -1708,7 +1480,6 @@ class _AsistanEkraniState extends State<AsistanEkrani> {
     bool isUser,
     int index,
   ) {
-    final image = message['image'];
     final fileName = message['fileName'];
     final text = message['text'] ?? '';
 
@@ -1717,7 +1488,6 @@ class _AsistanEkraniState extends State<AsistanEkrani> {
         
         index > 0 &&
         _messages[index - 1]['role'] == 'user' &&
-        (_messages[index - 1]['image'] ?? '').isEmpty &&
         (_messages[index - 1]['fileName'] ?? '').isEmpty;
 
     return Column(
@@ -1748,18 +1518,6 @@ class _AsistanEkraniState extends State<AsistanEkrani> {
             ),
           ),
           const SizedBox(height: 8),
-        ],
-        if (image != null && image.isNotEmpty) ...[
-          ClipRRect(
-            borderRadius: BorderRadius.circular(12),
-            child: Image.memory(
-              base64Decode(image),
-              width: 230,
-              height: 190,
-              fit: BoxFit.cover,
-            ),
-          ),
-          const SizedBox(height: 10),
         ],
         SelectableText(
           text,
@@ -1950,7 +1708,7 @@ class _AsistanEkraniState extends State<AsistanEkrani> {
                           ),
                           const SizedBox(height: 8),
                           Text(
-                            'Mesaj yazabilir, konuşabilir, fotoğraf gönderebilir veya sağ üstteki sihirli değnekle bana yeni özellik ekleyebilirsin.',
+                            'Mesaj yazabilir, konuşabilir veya belge gönderebilirsin.',
                             textAlign: TextAlign.center,
                             style: TextStyle(
                               color: Colors.grey.shade500,
@@ -2055,16 +1813,6 @@ class _AsistanEkraniState extends State<AsistanEkrani> {
                     icon: Icon(
                       _listening ? Icons.mic : Icons.mic_none,
                     ),
-                  ),
-                  IconButton.filledTonal(
-                    tooltip: 'Fotoğraf ekle',
-                    onPressed:
-                        (_loading) ? null : _showImageOptions,
-                    style: IconButton.styleFrom(
-                      backgroundColor: panel,
-                      foregroundColor: gold,
-                    ),
-                    icon: const Icon(Icons.add_a_photo_outlined),
                   ),
                   IconButton.filledTonal(
                     tooltip: 'Dosya gönder',
