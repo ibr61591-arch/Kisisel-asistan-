@@ -149,30 +149,59 @@ class _AsistanEkraniState extends State<AsistanEkrani> {
     _tts.setErrorHandler((_) {
       if (mounted) setState(() => _speaking = false);
     });
+    unawaited(_configureNaturalTurkishVoice());
+  }
+
+  Future<void> _configureNaturalTurkishVoice() async {
+    try {
+      await _tts.awaitSpeakCompletion(true);
+      await _tts.setLanguage('tr-TR');
+      await _tts.setSpeechRate(0.46);
+      await _tts.setPitch(1.0);
+      final available = await _tts.getVoices;
+      if (available is List) {
+        final turkish = available.whereType<Map>().where((voice) {
+          final locale = (voice['locale'] ?? '').toString().toLowerCase();
+          return locale == 'tr-tr' || locale == 'tr_tr' || locale.startsWith('tr');
+        }).toList();
+        if (turkish.isNotEmpty) {
+          turkish.sort((a, b) {
+            final aq = (a['quality'] as num?)?.toInt() ?? 0;
+            final bq = (b['quality'] as num?)?.toInt() ?? 0;
+            return bq.compareTo(aq);
+          });
+          final selected = Map<String, String>.from(turkish.first.map(
+            (key, value) => MapEntry(key.toString(), value.toString()),
+          ));
+          await _tts.setVoice(selected);
+        }
+      }
+    } catch (_) {
+      // Keep Android's default Turkish voice if voice discovery is unavailable.
+    }
   }
 
   String _cleanTextForSpeech(String text) {
-    String cleaned = text
-        .replaceAll(RegExp(r'[*#_`~>]'), '')
-        .replaceAll(RegExp(r'\s+'), ' ')
+    return text
+        .replaceAll(RegExp(r'[*#_~>]'), '')
+        .replaceAll(RegExp(r'\\s+'), ' ')
+        .replaceAll(RegExp(r'\\s*([,;:])\\s*'), r'$1 ')
+        .replaceAll(RegExp(r'\\s*([.!?])\\s*'), r'$1 ')
+        .replaceAll(RegExp(r'\\.{2,}'), '… ')
         .trim();
-
-    cleaned = cleaned
-        .replaceAll('...', ',, ')
-        .replaceAll('!', '! ')
-        .replaceAll('?', '? ')
-        .replaceAll('.', '. ');
-
-    return cleaned;
   }
 
   Future<void> _speakText(String text) async {
     if (!_voiceReply) return;
     final clean = _cleanTextForSpeech(text);
     if (clean.isNotEmpty) {
-      await _tts.setSpeechRate(_speechRate);
-      await _tts.setPitch(1.03);
-      await _tts.speak(clean);
+      try {
+        await _tts.setSpeechRate(_speechRate.clamp(0.40, 0.55).toDouble());
+        await _tts.setPitch(1.0);
+        await _tts.speak(clean);
+      } catch (_) {
+        if (mounted) setState(() => _speaking = false);
+      }
     }
   }
 
